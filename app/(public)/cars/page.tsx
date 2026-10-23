@@ -44,7 +44,7 @@ export default async function CarsCatalogPage() {
         <span style={{ marginInline: "0.35rem", color: "var(--color-text-secondary)" }}>/</span>
         Каталог
       </p>
-      <h1 style={{ fontSize: "var(--text-3xl)", margin: "0 0 calc(var(--space-unit) * 2)" }}>Автомобили</h1>
+      <h1 style={{ fontSize: "var(--text-3xl)", margin: "0 0 calc(var(--space-unit) * 2)", color: "#315368" }}>Автомобили</h1>
       <p
         style={{
           fontSize: "var(--text-lg)",
