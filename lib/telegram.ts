@@ -5,7 +5,9 @@
  * Поэтому запросы, если задан TELEGRAM_RELAY_URL, идут через маленький прокси на отдельном сервере
  * (telegram-relay/server.js, сервер в Нидерландах), который пересылает их в api.telegram.org.
  * Прокси проверяет заголовок X-Relay-Secret.
+ * Всё, что бот отправляет, пишется в журнал переписки (lib/telegram-log.ts).
  */
+import { logTelegram } from "@/lib/telegram-log";
 
 function token(): string | null {
   return process.env.TELEGRAM_BOT_TOKEN || null;
@@ -44,16 +46,27 @@ async function call<T = unknown>(method: string, body: Record<string, unknown>):
 
 export type InlineButton = { text: string; callback_data: string };
 
-export function sendMessage(chatId: number | bigint, text: string, buttons?: InlineButton[][]) {
-  return call("sendMessage", {
-    chat_id: chatId.toString(),
-    text,
-    reply_markup: buttons ? { inline_keyboard: buttons } : undefined,
-  });
+export async function sendMessage(chatId: number | bigint, text: string, buttons?: InlineButton[][], opts: { questionId?: string } = {}) {
+  const logText = buttons?.length ? `${text}
+[кнопки: ${buttons.flat().map((b) => b.text).join(" | ")}]` : text;
+  try {
+    const r = await call<{ message_id: number }>("sendMessage", {
+      chat_id: chatId.toString(),
+      text,
+      reply_markup: buttons ? { inline_keyboard: buttons } : undefined,
+    });
+    logTelegram({ chatId, direction: "out", kind: "text", text: logText, questionId: opts.questionId });
+    return r;
+  } catch (e) {
+    logTelegram({ chatId, direction: "out", kind: "error", text: `НЕ ДОСТАВЛЕНО (${e instanceof Error ? e.message : String(e)}): ${logText}`, questionId: opts.questionId });
+    throw e;
+  }
 }
 
-export function editMessageText(chatId: number | bigint, messageId: number, text: string) {
-  return call("editMessageText", { chat_id: chatId.toString(), message_id: messageId, text });
+export async function editMessageText(chatId: number | bigint, messageId: number, text: string) {
+  const r = await call("editMessageText", { chat_id: chatId.toString(), message_id: messageId, text });
+  logTelegram({ chatId, direction: "out", kind: "edit", text: `(сообщение изменено) ${text}` });
+  return r;
 }
 
 export function answerCallbackQuery(id: string, text?: string) {
@@ -105,6 +118,19 @@ export type TgPhotoSize = { file_id: string; file_size?: number; width?: number;
 export type TgDocument = { file_id: string; file_name?: string; mime_type?: string; file_size?: number };
 
 export type TgUpdate = {
-  message?: { message_id: number; chat: { id: number }; text?: string; voice?: TgVoice; photo?: TgPhotoSize[]; document?: TgDocument; caption?: string };
-  callback_query?: { id: string; data?: string; message?: { message_id: number; chat: { id: number } } };
+  message?: {
+    message_id: number;
+    chat: { id: number };
+    text?: string;
+    voice?: TgVoice;
+    photo?: TgPhotoSize[];
+    document?: TgDocument;
+    caption?: string;
+    reply_to_message?: { message_id: number };
+  };
+  callback_query?: {
+    id: string;
+    data?: string;
+    message?: { message_id: number; chat: { id: number }; reply_markup?: { inline_keyboard?: { text: string; callback_data?: string }[][] } };
+  };
 };

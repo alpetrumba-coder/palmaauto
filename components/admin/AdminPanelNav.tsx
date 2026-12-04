@@ -34,6 +34,11 @@ export function AdminPanelNav({ isOwner = false }: { isOwner?: boolean }) {
           Сотрудники
         </Link>
       ) : null}
+      {isOwner ? (
+        <Link href="/admin-panel/bot" className="nav-tap-target" style={{ fontSize: "var(--text-sm)", fontWeight: 600 }}>
+          Бот
+        </Link>
+      ) : null}
       <Link href="/" className="nav-tap-target" style={{ fontSize: "var(--text-sm)" }}>
         Сайт
       </Link>

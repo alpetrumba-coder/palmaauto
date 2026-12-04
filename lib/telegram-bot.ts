@@ -10,6 +10,8 @@ import { answerCallbackQuery, downloadFile, editMessageText, getFile, sendMessag
 import { applyText, detectIntent, dropIntentWord, missingFields, QUESTION, renderCard, type CardDeal, type OpDraft, type OpType, type Refs } from "@/lib/telegram-draft";
 import { createLaundryOps, findLaundryTargets, splitEven } from "@/lib/laundry";
 import { findAccounts, matchCategory, parseAmount, parseDealNumbers } from "@/lib/telegram-parse";
+import { handleQuestionCallback, tryAnswerQuestion } from "@/lib/staff-questions";
+import { buttonLabel, logTelegram } from "@/lib/telegram-log";
 import { continueRepair, handleRepairCallback, handleRepairPhoto, isRepairIntent, REPAIR_HELP, startRepair } from "@/lib/telegram-repair";
 import { buildDealData, type DealInput } from "@/lib/deal-build";
 import {
@@ -321,7 +323,7 @@ async function handleCategoriesList(chatId: number) {
   await sendMessage(chatId, `Статьи расходов:\n${cats.map((c) => `• ${c.name}${tag(c.binding)}`).join("\n")}\n\nМожно говорить коротко: стирка, уборка, бензин, ремонт, реклама, связь, коммуналка.`);
 }
 
-async function handleText(chatId: number, text: string) {
+async function handleText(chatId: number, text: string, replyTo?: number) {
   const trimmed = text.trim();
   if (trimmed.startsWith("/start")) {
     await handleStart(chatId, trimmed.split(/\s+/)[1]);
@@ -337,6 +339,8 @@ async function handleText(chatId: number, text: string) {
     await sendMessage(chatId, "Доступ отключён владельцем.");
     return;
   }
+  // ответ на вопрос бота (после «Ответить своими словами» или reply на вопрос) — не операция
+  if (!trimmed.startsWith("/") && (await tryAnswerQuestion(chatId, trimmed, replyTo))) return;
 
   const lower = trimmed.toLowerCase().replace(/ё/g, "е");
   const first = lower.split(/\s+/)[0];
@@ -805,6 +809,12 @@ async function handleCallback(cb: NonNullable<TgUpdate["callback_query"]>) {
   if (!chatId || !messageId || !cb.data) return;
   const parts = cb.data.split(":");
 
+  logTelegram({ chatId, direction: "in", kind: "button", text: `нажата кнопка «${buttonLabel(cb.message?.reply_markup, cb.data)}»`, questionId: parts[0] === "q" ? parts[2] : null });
+  if (parts[0] === "q") {
+    const [, action, id, value] = parts;
+    await handleQuestionCallback(chatId, messageId, cb.id, action, id, value);
+    return;
+  }
   if (parts[0] === "tgrc") {
     const [, action, draftId] = parts;
     await handleRcDupeCallback(chatId, messageId, cb.id, action === "same" ? "same" : "diff", draftId);
@@ -868,7 +878,7 @@ export async function notifyRcAmbiguous(result: ReconcileResult) {
 }
 
 /** Голос → текст (SpeechKit) → тот же разбор, что у текстовых команд. */
-async function handleVoice(chatId: number, voice: TgVoice) {
+async function handleVoice(chatId: number, voice: TgVoice, replyTo?: number) {
   if (!speechConfigured()) {
     await sendMessage(
       chatId,
@@ -891,8 +901,9 @@ async function handleVoice(chatId: number, voice: TgVoice) {
       await sendMessage(chatId, `${stt.error} Можно повторить голосом или написать текстом.`);
       return;
     }
+    logTelegram({ chatId, direction: "in", kind: "voice", text: `🎤 голосовое ${voice.duration ?? "?"} с: «${stt.text}»` });
     await sendMessage(chatId, `Распознал: «${stt.text}»`);
-    await handleText(chatId, stt.text);
+    await handleText(chatId, stt.text, replyTo);
   } catch (e) {
     console.error("[telegram-voice]", e instanceof Error ? e.message : e);
     await sendMessage(chatId, "Не удалось обработать голосовое. Напишите текстом, например «расход 3000 уборка рио».");
@@ -914,8 +925,9 @@ export async function handleTelegramUpdate(update: TgUpdate & { update_id?: numb
   if (update.callback_query && alreadySeen(`c${update.callback_query.id}`)) return;
   if (update.message) {
     const chatId = update.message.chat.id;
+    const replyTo = update.message.reply_to_message?.message_id;
     if (update.message.voice) {
-      await handleVoice(chatId, update.message.voice);
+      await handleVoice(chatId, update.message.voice, replyTo);
       return;
     }
     const photo = update.message.photo?.length ? update.message.photo[update.message.photo.length - 1] : null;
@@ -926,6 +938,7 @@ export async function handleTelegramUpdate(update: TgUpdate & { update_id?: numb
         await sendMessage(chatId, "Этот чат не привязан к сотруднику.");
         return;
       }
+      logTelegram({ chatId, direction: "in", kind: "photo", text: `📎 ${photo ? "фото" : doc?.file_name ?? "файл"}${update.message.caption ? `: ${update.message.caption}` : ""}` });
       const file = photo
         ? { fileId: photo.file_id, name: `foto-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.jpg`, mime: "image/jpeg" }
         : { fileId: doc!.file_id, name: doc!.file_name ?? "file", mime: doc!.mime_type ?? "application/octet-stream" };
@@ -935,7 +948,10 @@ export async function handleTelegramUpdate(update: TgUpdate & { update_id?: numb
       });
       return;
     }
-    if (update.message.text) await handleText(chatId, update.message.text);
+    if (update.message.text) {
+      logTelegram({ chatId, direction: "in", kind: "text", text: update.message.text });
+      await handleText(chatId, update.message.text, replyTo);
+    }
     return;
   }
   if (update.callback_query) await handleCallback(update.callback_query);

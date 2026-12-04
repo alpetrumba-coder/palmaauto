@@ -653,3 +653,50 @@ model RepairFile {
   @@index([docId])
   @@map("repair_files")
 }
+
+/// Журнал переписки с Telegram-ботом: всё, что бот отправил, и всё, что сотрудник написал, наговорил или нажал.
+/// Страница «Бот: вопросы и переписка» — чтобы потом можно было разобраться, кто что ответил.
+model TelegramLog {
+  id         String   @id @default(cuid())
+  at         DateTime @default(now())
+  chatId     BigInt   @map("chat_id")
+  staffName  String?  @map("staff_name")
+  /// "in" — от сотрудника, "out" — от бота.
+  direction  String
+  /// text | voice | button | photo | edit
+  kind       String
+  text       String   @db.Text
+  questionId String?  @map("question_id")
+
+  @@index([chatId, at])
+  @@index([at])
+  @@map("telegram_log")
+}
+
+/// Вопрос сотруднику от бота (уточнение по учёту, закрытию месяца и т.п.). Ответ — кнопкой, текстом или голосом.
+model StaffQuestion {
+  id           String    @id @default(cuid())
+  number       Int       @unique @default(autoincrement())
+  createdAt    DateTime  @default(now()) @map("created_at")
+  createdBy    String    @map("created_by")
+  staffId      String    @map("staff_id")
+  staffName    String    @map("staff_name")
+  /// Тема, например «Закрытие ноября 2026».
+  topic        String?
+  dealNumber   Int?      @map("deal_number")
+  text         String    @db.Text
+  /// Варианты ответа (кнопки), массив строк.
+  options      Json?
+  /// open — ждём ответа, answered — ответил, closed — разобрано (по ответу всё сделано).
+  status       String    @default("open")
+  answer       String?   @db.Text
+  answeredAt   DateTime? @map("answered_at")
+  /// Сотрудник нажал «Ответить своими словами» — следующее его сообщение будет ответом.
+  awaitingText Boolean   @default(false) @map("awaiting_text")
+  tgMessageId  Int?      @map("tg_message_id")
+  /// Что сделали по ответу.
+  resolution   String?   @db.Text
+
+  @@index([staffId, status])
+  @@map("staff_questions")
+}
