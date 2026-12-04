@@ -79,7 +79,24 @@ export const OPERATION_TYPE_LABEL = {
   HANDOVER: "Сдано в Рубин",
 } as const;
 
-export type DealTotals = { paidKop: number; expenseKop: number };
+/**
+ * Оплачено гостем (приходы − возвраты, включая часть, удержанную площадкой как комиссия), расходы по брони
+ * (без комиссии площадки) и записанная комиссия площадки (расходы по статье «Комиссия агрегатора»).
+ */
+export type DealTotals = { paidKop: number; expenseKop: number; commissionOpsKop: number };
+
+/** Статья комиссии площадки. Комиссия записывается парой «приход (часть оплаты гостя у площадки) + расход» — см. lib/deal-commission.ts. */
+export const COMMISSION_CATEGORY = "Комиссия агрегатора";
+
+/**
+ * Сколько ещё должны получить по брони. Пока комиссия не записана операциями, её часть к нам не придёт:
+ * осталось = сумма − оплачено − (комиссия по брони − уже записанная комиссия).
+ */
+export function dealLeftKop(d: { grossKop: number; commissionKop: number }, t?: Pick<DealTotals, "paidKop" | "commissionOpsKop">): number {
+  const paid = t?.paidKop ?? 0;
+  const pendingCommission = Math.max(0, d.commissionKop - (t?.commissionOpsKop ?? 0));
+  return d.grossKop - paid - pendingCommission;
+}
 
 /** Оплачено (приходы) и расходы по заездам/арендам; аннулированные операции не считаются. */
 /** Статья возврата гостю: деньги уходят из кассы, но это не расход, а уменьшение оплаты брони. */
@@ -88,20 +105,22 @@ export const REFUND_CATEGORY = "Возврат клиенту";
 export async function getDealTotals(dealIds: string[]): Promise<Map<string, DealTotals>> {
   const map = new Map<string, DealTotals>();
   if (dealIds.length === 0) return map;
-  const [rows, refund] = await Promise.all([
+  const [rows, refund, commission] = await Promise.all([
     prisma.operation.groupBy({
       by: ["dealId", "type", "categoryId"],
       where: { voidedAt: null, dealId: { in: dealIds }, type: { in: ["INCOME", "EXPENSE"] } },
       _sum: { amountKop: true },
     }),
     prisma.category.findFirst({ where: { name: REFUND_CATEGORY }, select: { id: true } }),
+    prisma.category.findFirst({ where: { name: COMMISSION_CATEGORY }, select: { id: true } }),
   ]);
   for (const r of rows) {
     if (!r.dealId) continue;
-    const t = map.get(r.dealId) ?? { paidKop: 0, expenseKop: 0 };
+    const t = map.get(r.dealId) ?? { paidKop: 0, expenseKop: 0, commissionOpsKop: 0 };
     const kop = r._sum.amountKop ?? 0;
     if (r.type === "INCOME") t.paidKop += kop;
     else if (refund && r.categoryId === refund.id) t.paidKop -= kop; // возврат уменьшает «оплачено»
+    else if (commission && r.categoryId === commission.id) t.commissionOpsKop += kop; // комиссия площадки — отдельно от расходов
     else t.expenseKop += kop;
     map.set(r.dealId, t);
   }

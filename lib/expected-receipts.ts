@@ -8,9 +8,9 @@
  * Заезды до начала учёта не показываем: деньги за них уже в начальных остатках.
  * Долгосрочные (от 28 ночей) — помесячным графиком (lib/deal-schedule.ts): месяцы до начала учёта не ждём,
  * остальные — отдельными строками на первый день месяца.
- * Ожидаемое = сумма брони − комиссия площадки − уже полученное в кассы.
+ * Ожидаемое = сумма брони − комиссия площадки − уже полученное в кассы (dealLeftKop: комиссия, записанная парой операций, не вычитается дважды).
  */
-import { getAccountingStartDate, getDealTotals } from "@/lib/accounting";
+import { dealLeftKop, getAccountingStartDate, getDealTotals } from "@/lib/accounting";
 import { buildSchedule, isDepositComment, isLongStay, periodLabel } from "@/lib/deal-schedule";
 import { prisma } from "@/lib/prisma";
 
@@ -77,7 +77,7 @@ export async function getExpectedReceipts(today: Date): Promise<ExpectedReceipt[
     // заезд до начала учёта: деньги в начальных остатках; у долгосрочных ждём месяцы после начала
     if (startDay && d.startDate < startDay && !long) continue;
     const paid = totals.get(d.id)?.paidKop ?? 0;
-    let left = d.grossKop - d.commissionKop - paid;
+    let left = dealLeftKop(d, totals.get(d.id));
     if (left <= 0) continue;
     const src = (rcSourceOf(d.comment) ?? "").toLowerCase();
     const ch = (d.channel?.name ?? "").toLowerCase();

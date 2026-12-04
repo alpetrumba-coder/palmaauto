@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { getDealTotals } from "@/lib/accounting";
+import { dealLeftKop, getDealTotals } from "@/lib/accounting";
 import { fmtDate } from "@/lib/accounting-options";
 import { formatKop } from "@/lib/money";
 import { parseDateInput } from "@/lib/rental-dates";
@@ -129,8 +129,8 @@ export default async function DealsPage({ searchParams }: { searchParams: Promis
             </thead>
             <tbody>
               {deals.map((d) => {
-                const t = totals.get(d.id) ?? { paidKop: 0, expenseKop: 0 };
-                const left = d.grossKop - t.paidKop;
+                const t = totals.get(d.id) ?? { paidKop: 0, expenseKop: 0, commissionOpsKop: 0 };
+                const left = dealLeftKop(d, t);
                 const cancelled = d.status === "CANCELLED";
                 const ghost = !cancelled && !!d.rcMissingSince; // пропала из RealtyCalendar — пунктир, не учитывается
                 return (

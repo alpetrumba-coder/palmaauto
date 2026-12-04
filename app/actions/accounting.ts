@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { START_DATE_KEY } from "@/lib/accounting";
 import { deleteSetting, setSetting } from "@/lib/app-settings";
 import { buildOperationData, type OperationInput } from "@/lib/operation-build";
+import { COMMISSION_PAIR_BY, ensureCommissionPair } from "@/lib/deal-commission";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPanelSession, requireOwner } from "@/lib/require-admin-panel";
 
@@ -20,7 +21,8 @@ export async function createOperationAction(input: OperationInput): Promise<Acco
   const me = await requireAdminPanelSession();
   const res = await buildOperationData(input);
   if ("error" in res) return { ok: false, error: res.error };
-  await prisma.operation.create({ data: { ...res.data, createdBy: me.name } });
+  const op = await prisma.operation.create({ data: { ...res.data, createdBy: me.name } });
+  await ensureCommissionPair(op.id).catch((e) => console.error("[commission-pair]", e instanceof Error ? e.message : e));
   revalidate(res.data.dealId);
   return { ok: true };
 }
@@ -45,6 +47,13 @@ export async function voidOperationAction(id: string): Promise<AccountingResult>
   if (!existing) return { ok: false, error: "Операция не найдена." };
   if (existing.voidedAt) return { ok: false, error: "Операция уже аннулирована." };
   await prisma.operation.update({ where: { id }, data: { voidedAt: new Date(), voidedBy: me.name } });
+  // приход аннулирован — вместе с ним аннулируется автоматическая пара комиссии, созданная к нему
+  if (existing.type === "INCOME" && existing.dealId) {
+    await prisma.operation.updateMany({
+      where: { dealId: existing.dealId, voidedAt: null, createdBy: COMMISSION_PAIR_BY, comment: { endsWith: `(к операции №${existing.number})` } },
+      data: { voidedAt: new Date(), voidedBy: me.name },
+    });
+  }
   revalidate(existing.dealId);
   return { ok: true };
 }

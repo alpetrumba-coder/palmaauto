@@ -5,7 +5,7 @@ import { Chessboard, type ChessBar, type ChessRow } from "@/components/admin/Che
 import { RcChessboard, type RcBar, type RcPin, type RcRow } from "@/components/admin/RcChessboard";
 import { RcShell } from "@/components/admin/RcShell";
 import { requireAdminPanelSession } from "@/lib/require-admin-panel";
-import { getDealTotals } from "@/lib/accounting";
+import { dealLeftKop, getDealTotals } from "@/lib/accounting";
 import { rcSourceOf } from "@/lib/expected-receipts";
 import { bookingGuestPhone, formatBookingGuestLabel } from "@/lib/booking-display";
 import { bookingsOverlappingRangeWhere } from "@/lib/booking-overlap";
@@ -406,7 +406,7 @@ async function ApartmentsRc({ from, showHidden }: { from?: string; showHidden: b
                 ["Комиссия", rub(d.commissionKop)],
                 ["Оплачено по RC", `${rub(rcPaid)} (отметка в RealtyCalendar, не деньги в кассах)`],
                 ["Получено в кассы", rub(paid)],
-                ["Осталось получить", `${rub(Math.max(d.grossKop - d.commissionKop - paid, 0))} (сумма − комиссия площадки − получено)`],
+                ["Осталось получить", `${rub(Math.max(dealLeftKop(d, totals.get(d.id)), 0))} (сумма − комиссия площадки − получено)`],
                 ...(d.comment ? ([["Комментарий", d.comment]] as [string, string][]) : []),
               ],
               history: d.changes.map((c) => `${stamp(c.at)} — ${c.text}`),

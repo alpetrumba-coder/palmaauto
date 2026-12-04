@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { setDealMonthlyAction } from "@/app/actions/deals";
 import { DealCancelButton } from "@/components/admin/DealCancelButton";
 import { OperationRowActions } from "@/components/admin/OperationRowActions";
-import { OPERATION_TYPE_LABEL, REFUND_CATEGORY } from "@/lib/accounting";
+import { COMMISSION_CATEGORY, OPERATION_TYPE_LABEL, REFUND_CATEGORY } from "@/lib/accounting";
 import { fmtDate } from "@/lib/accounting-options";
 import { buildSchedule, isDepositComment, isLongStay, periodLabel } from "@/lib/deal-schedule";
 import { formatKop, kopToInput } from "@/lib/money";
@@ -55,9 +55,12 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   const isRefund = (o: (typeof live)[number]) => o.type === "EXPENSE" && o.category?.name === REFUND_CATEGORY;
   const refundKop = live.filter(isRefund).reduce((s, o) => s + o.amountKop, 0);
   const paidKop = live.filter((o) => o.type === "INCOME").reduce((s, o) => s + o.amountKop, 0) - refundKop;
-  const expenseKop = live.filter((o) => o.type === "EXPENSE" && !isRefund(o)).reduce((s, o) => s + o.amountKop, 0);
+  const isCommission = (o: (typeof live)[number]) => o.type === "EXPENSE" && o.category?.name === COMMISSION_CATEGORY;
+  const commissionOpsKop = live.filter(isCommission).reduce((s, o) => s + o.amountKop, 0);
+  const expenseKop = live.filter((o) => o.type === "EXPENSE" && !isRefund(o) && !isCommission(o)).reduce((s, o) => s + o.amountKop, 0);
   const netKop = deal.grossKop - deal.commissionKop;
-  const leftKop = deal.grossKop - paidKop;
+  // комиссия, ещё не записанная парой операций, к нам не придёт — её не ждём
+  const leftKop = deal.grossKop - paidKop - Math.max(0, deal.commissionKop - commissionOpsKop);
   const isCar = deal.asset.kind === "CAR";
   const cancelled = deal.status === "CANCELLED";
   const share = netKop > 0 ? expenseKop / netKop : 0;
@@ -66,7 +69,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   const longStay = !isCar && isLongStay(deal.startDate, deal.endDate);
   const depositKop = Math.min(paidKop, live.filter((o) => o.type === "INCOME" && isDepositComment(o.comment)).reduce((s, o) => s + o.amountKop, 0));
   const schedule = longStay
-    ? buildSchedule({ startDate: deal.startDate, endDate: deal.endDate, netKop, monthlyKop: deal.monthlyKop, paidFrontKop: paidKop - depositKop, paidBackKop: depositKop })
+    ? buildSchedule({ startDate: deal.startDate, endDate: deal.endDate, netKop, monthlyKop: deal.monthlyKop, paidFrontKop: netKop - leftKop - depositKop, paidBackKop: depositKop })
     : [];
   const todayIso = new Date().toISOString().slice(0, 10);
 
@@ -112,11 +115,20 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(11rem, 1fr))", gap: "0.6rem", marginBottom: "1rem" }}>
         {stat("Сумма гостя", formatKop(deal.grossKop))}
-        {stat("Комиссия площадки", formatKop(deal.commissionKop))}
+        {stat(
+          commissionOpsKop === deal.commissionKop || deal.commissionKop === 0 ? "Комиссия площадки" : `Комиссия площадки (записано операциями ${formatKop(commissionOpsKop)})`,
+          formatKop(deal.commissionKop),
+          false,
+          commissionOpsKop > deal.commissionKop ? "var(--color-danger, #b00020)" : undefined,
+        )}
         {stat("Нетто", formatKop(netKop))}
         {deal.rcPaidKop !== null ? stat("Оплачено по RC (отметка, не деньги)", formatKop(deal.rcPaidKop)) : null}
-        {stat(refundKop ? `Получено в кассы (за вычетом возвратов ${formatKop(refundKop)})` : "Получено в кассы", formatKop(paidKop), true)}
-        {stat("Осталось доплатить", formatKop(leftKop), true, leftKop > 0 && !cancelled ? "var(--color-danger, #b00020)" : undefined)}
+        {stat(
+          `Оплачено гостем${commissionOpsKop ? " (вкл. комиссию у площадки)" : ""}${refundKop ? `, за вычетом возвратов ${formatKop(refundKop)}` : ""}`,
+          formatKop(paidKop),
+          true,
+        )}
+        {stat("Осталось получить", formatKop(leftKop), true, leftKop > 0 && !cancelled ? "var(--color-danger, #b00020)" : undefined)}
         {stat("Расходы по заезду", formatKop(expenseKop))}
         {stat("Остаётся (нетто − расходы)", formatKop(netKop - expenseKop), true)}
         {stat(

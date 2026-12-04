@@ -10,6 +10,7 @@ import { answerCallbackQuery, downloadFile, editMessageText, getFile, sendMessag
 import { applyText, detectIntent, dropIntentWord, missingFields, QUESTION, renderCard, type CardDeal, type OpDraft, type OpType, type Refs } from "@/lib/telegram-draft";
 import { createLaundryOps, findLaundryTargets, splitEven } from "@/lib/laundry";
 import { findAccounts, matchCategory, parseAmount, parseDealNumbers } from "@/lib/telegram-parse";
+import { ensureCommissionPair } from "@/lib/deal-commission";
 import { handleQuestionCallback, tryAnswerQuestion } from "@/lib/staff-questions";
 import { buttonLabel, logTelegram } from "@/lib/telegram-log";
 import { continueRepair, handleRepairCallback, handleRepairPhoto, isRepairIntent, REPAIR_HELP, startRepair } from "@/lib/telegram-repair";
@@ -594,7 +595,15 @@ async function handleOpCallback(chatId: number, messageId: number, cbId: string,
       await prisma.telegramDraft.create({ data: { id: row.id, chatId: row.chatId, kind: row.kind, input: row.input as object, summary: row.summary } }).catch(() => undefined);
       throw e;
     }
-    await editMessageText(chatId, messageId, `Записано, операция №${op.number}.\n${row.summary}`);
+    const comm = await ensureCommissionPair(op.id).catch((e) => {
+      console.error("[commission-pair]", e instanceof Error ? e.message : e);
+      return 0;
+    });
+    await editMessageText(
+      chatId,
+      messageId,
+      `Записано, операция №${op.number}.\n${row.summary}${comm ? `\nКомиссия площадки ${formatKop(comm)} записана автоматически (приход и расход в той же кассе, остаток не меняется).` : ""}`,
+    );
     await answerCallbackQuery(cbId, "Записано");
     return;
   }
