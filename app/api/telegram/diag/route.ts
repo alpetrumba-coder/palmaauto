@@ -30,5 +30,19 @@ export async function GET() {
     ? await probe("relay", `${relayUrl.replace(/\/$/, "")}/bot${token}/getMe`, relaySecret ? { "X-Relay-Secret": relaySecret } : {})
     : { label: "relay", ok: false, error: "TELEGRAM_RELAY_URL не задан" };
 
-  return NextResponse.json({ direct, relay });
+  // куда Telegram доставляет сообщения (url без секретов), сколько ждут в очереди и последняя ошибка доставки
+  const base = relayUrl ? `${relayUrl.replace(/\/$/, "")}/bot${token}` : `https://api.telegram.org/bot${token}`;
+  const wh = await probe("webhook", `${base}/getWebhookInfo`, relayUrl && relaySecret ? { "X-Relay-Secret": relaySecret } : {});
+  const info = (wh as { result?: { result?: Record<string, unknown> } }).result?.result ?? null;
+  const webhook = info
+    ? {
+        url: info.url,
+        pending: info.pending_update_count,
+        lastErrorAt: typeof info.last_error_date === "number" ? new Date(info.last_error_date * 1000).toISOString() : null,
+        lastError: info.last_error_message ?? null,
+        ip: info.ip_address ?? null,
+      }
+    : wh;
+
+  return NextResponse.json({ direct, relay, webhook });
 }
