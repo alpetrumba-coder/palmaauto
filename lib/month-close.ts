@@ -2,7 +2,7 @@
  * Закрытие месяца (решение владельца 05.12.2026).
  * Перед закрытием на странице «Закрытие месяца» проверяем:
  *  1) расходы сверх нормы (уборка, стирка — lib/expense-norms.ts): каждому — вопрос сотруднику через бота и отметка «согласовано»;
- *  2) выезды месяца без уборки / без стирки;
+ *  2) заезды месяца без уборки (уборка — к заезду, перед которым убирали) и выезды без стирки;
  *  3) деньги, которые должны были прийти до конца месяца, но их нет в учёте;
  *  4) открытые вопросы сотрудникам;
  *  5) операции «проверить»;
@@ -109,8 +109,11 @@ export type CheckoutGap = {
   number: number;
   guestName: string;
   assetName: string;
+  startDate: string;
   endDate: string;
+  /** Заезд в этом месяце, а уборки перед ним нет. */
   noCleaning: boolean;
+  /** Выезд в этом месяце, а стирки нет. */
   noLaundry: boolean;
   /** Операции по объекту рядом с выездом без привязки к брони — возможно, это они. */
   nearby: { number: number; category: string; amountKop: number }[];
@@ -187,39 +190,54 @@ export async function getMonthCloseData(month: string, today = new Date()): Prom
     };
   });
 
-  // 2) выезды месяца без уборки / стирки (квартиры; с даты начала учёта)
+  // 2) уборка — к заезду, перед которым убирали (решение владельца 05.12): заезды месяца без уборки;
+  //    стирка — после выезда: выезды месяца без стирки. Квартиры, с даты начала учёта.
   const start = await getAccountingStartDate();
-  const deals = await prisma.deal.findMany({
-    where: { status: "ACTIVE", asset: { kind: "APARTMENT" }, endDate: { gte: start && start > fromStr ? new Date(`${start}T00:00:00Z`) : from, lte: to } },
-    include: { asset: { select: { name: true } }, operations: { where: { voidedAt: null, type: "EXPENSE" }, select: { categoryId: true } } },
-    orderBy: [{ endDate: "asc" }, { number: "asc" }],
-  });
+  const since = start && start > fromStr ? new Date(`${start}T00:00:00Z`) : from;
+  const include = { asset: { select: { name: true } }, operations: { where: { voidedAt: null, type: "EXPENSE" as const }, select: { categoryId: true } } };
+  const [arrivals, departures] = await Promise.all([
+    prisma.deal.findMany({ where: { status: "ACTIVE", asset: { kind: "APARTMENT" }, startDate: { gte: since, lte: to } }, include }),
+    prisma.deal.findMany({ where: { status: "ACTIVE", asset: { kind: "APARTMENT" }, endDate: { gte: since, lte: to } }, include }),
+  ]);
+  const has = (d: (typeof arrivals)[number], catId: string | undefined) => !!catId && d.operations.some((o) => o.categoryId === catId);
+  const gaps = new Map<string, CheckoutGap & { _assetId: string; _start: Date; _end: Date }>();
+  const add = (d: (typeof arrivals)[number], k: "noCleaning" | "noLaundry") => {
+    const g =
+      gaps.get(d.id) ??
+      {
+        dealId: d.id,
+        number: d.number,
+        guestName: d.guestName,
+        assetName: d.asset.name,
+        startDate: d.startDate.toISOString().slice(0, 10),
+        endDate: d.endDate.toISOString().slice(0, 10),
+        noCleaning: false,
+        noLaundry: false,
+        nearby: [],
+        _assetId: d.assetId,
+        _start: d.startDate,
+        _end: d.endDate,
+      };
+    g[k] = true;
+    gaps.set(d.id, g);
+  };
+  for (const d of arrivals) if (cleaningCat && !has(d, cleaningCat.id)) add(d, "noCleaning");
+  for (const d of departures) if (laundryCat && !has(d, laundryCat.id)) add(d, "noLaundry");
   const checkouts: CheckoutGap[] = [];
-  for (const d of deals) {
-    const noCleaning = !!cleaningCat && !d.operations.some((o) => o.categoryId === cleaningCat.id);
-    const noLaundry = !!laundryCat && !d.operations.some((o) => o.categoryId === laundryCat.id);
-    if (!noCleaning && !noLaundry) continue;
-    const near = await prisma.operation.findMany({
-      where: {
-        voidedAt: null,
-        type: "EXPENSE",
-        dealId: null,
-        assetId: d.assetId,
-        categoryId: { in: normCats.map((c) => c.id) },
-        date: { gte: new Date(d.endDate.getTime() - DAY), lte: new Date(d.endDate.getTime() + 3 * DAY) },
-      },
-      select: { number: true, amountKop: true, category: { select: { name: true } } },
-    });
-    checkouts.push({
-      dealId: d.id,
-      number: d.number,
-      guestName: d.guestName,
-      assetName: d.asset.name,
-      endDate: d.endDate.toISOString().slice(0, 10),
-      noCleaning,
-      noLaundry,
-      nearby: near.map((n) => ({ number: n.number, category: n.category?.name ?? "", amountKop: n.amountKop })),
-    });
+  for (const g of [...gaps.values()].sort((x, y) => x.startDate.localeCompare(y.startDate) || x.number - y.number)) {
+    // расходы по объекту без привязки к брони рядом с заездом (уборка) или выездом (стирка) — возможно, это они
+    const windows = [
+      ...(g.noCleaning && cleaningCat ? [{ categoryId: cleaningCat.id, date: { gte: new Date(g._start.getTime() - 3 * DAY), lte: g._start } }] : []),
+      ...(g.noLaundry && laundryCat ? [{ categoryId: laundryCat.id, date: { gte: new Date(g._end.getTime() - DAY), lte: new Date(g._end.getTime() + 3 * DAY) } }] : []),
+    ];
+    const near = windows.length
+      ? await prisma.operation.findMany({
+          where: { voidedAt: null, type: "EXPENSE", dealId: null, assetId: g._assetId, OR: windows },
+          select: { number: true, amountKop: true, category: { select: { name: true } } },
+        })
+      : [];
+    const { _assetId: _a, _start: _s, _end: _e, ...rest } = g;
+    checkouts.push({ ...rest, nearby: near.map((n) => ({ number: n.number, category: n.category?.name ?? "", amountKop: n.amountKop })) });
   }
 
   // 3) деньги, которые ждали до конца месяца, а их нет

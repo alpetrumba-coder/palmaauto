@@ -11,7 +11,7 @@ import { applyText, detectIntent, dropIntentWord, missingFields, QUESTION, rende
 import { createLaundryOps, findLaundryTargets, splitEven } from "@/lib/laundry";
 import { findAccounts, matchCategory, parseAmount, parseDealNumbers } from "@/lib/telegram-parse";
 import { ensureCommissionPair } from "@/lib/deal-commission";
-import { expenseNormKop, normLabel } from "@/lib/expense-norms";
+import { CLEANING_CATEGORY, expenseNormKop, normLabel } from "@/lib/expense-norms";
 import { handleQuestionCallback, tryAnswerQuestion } from "@/lib/staff-questions";
 import { buttonLabel, logTelegram } from "@/lib/telegram-log";
 import { continueRepair, handleRepairCallback, handleRepairPhoto, isRepairIntent, REPAIR_HELP, startRepair } from "@/lib/telegram-repair";
@@ -129,9 +129,19 @@ const dealButton = (draftId: string, d: DealRow): InlineButton => ({
 });
 
 /** Брони-подсказки для кнопок: по объекту — ближайшие к сегодняшнему дню, без объекта — те, что идут сейчас. */
-async function dealSuggestions(d: OpDraft): Promise<DealRow[]> {
+async function dealSuggestions(d: OpDraft, cleaning = false): Promise<DealRow[]> {
   const today = new Date(`${todayIso()}T00:00:00Z`);
   const day = 86400000;
+  // уборка — к заезду, перед которым убирали: сначала ближайшие заезды с сегодняшнего дня (решение владельца 05.12)
+  if (cleaning) {
+    const upcoming = (await prisma.deal.findMany({
+      where: { status: "ACTIVE", ...(d.assetId ? { assetId: d.assetId } : {}), startDate: { gte: new Date(today.getTime() - 2 * day), lte: new Date(today.getTime() + 30 * day) } },
+      include: dealInclude,
+      orderBy: { startDate: "asc" },
+      take: 6,
+    })) as DealRow[];
+    if (upcoming.length) return upcoming;
+  }
   const where = d.assetId
     ? { status: "ACTIVE" as const, assetId: d.assetId, endDate: { gte: new Date(today.getTime() - 30 * day) }, startDate: { lte: new Date(today.getTime() + 60 * day) } }
     : { status: "ACTIVE" as const, endDate: { gte: new Date(today.getTime() - 5 * day) }, startDate: { lte: new Date(today.getTime() + 3 * day) } };
@@ -309,7 +319,7 @@ async function stepOp(chatId: number, staff: Staff, base: OpDraft, text: string 
   const field = missing[0];
   const buttons: InlineButton[][] = [];
   if (field === "deal") {
-    const list = guestMatches.length > 0 ? guestMatches : await dealSuggestions(d);
+    const list = guestMatches.length > 0 ? guestMatches : await dealSuggestions(d, refs.categories.find((c) => c.id === d.categoryId)?.name === CLEANING_CATEGORY);
     for (const x of list) buttons.push([dealButton(row.id, x)]);
   } else if (field === "category") {
     const cats = refs.categories.filter((c) => c.kind === (d.type === "INCOME" ? "INCOME" : "EXPENSE") && (d.type === "INCOME" || c.binding)).slice(0, 10);

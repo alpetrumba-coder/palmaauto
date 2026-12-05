@@ -138,18 +138,18 @@ export default async function MonthClosePage({ searchParams }: { searchParams: P
 
       <Section
         n={2}
-        title="Выезды без уборки или стирки"
+        title="Заезды без уборки, выезды без стирки"
         count={data.checkouts.length}
-        good="по всем выездам месяца есть уборка и стирка"
-        hint="Квартиры, выезд в этом месяце, нет расхода «Уборка» или «Стирка белья», привязанного к брони. Если расход записан без брони — он показан рядом: привяжите его к брони в журнале."
+        good="перед каждым заездом есть уборка, после каждого выезда — стирка"
+        hint="Уборка относится к заезду, перед которым убирали; стирка — к выезду. Квартиры, заезд или выезд в этом месяце, нет расхода, привязанного к брони. Если расход записан без брони — он показан рядом: привяжите его к брони в журнале."
       >
-        <Table head={["Бронь", "Объект", "Выезд", "Нет", "Похоже, это они (без привязки к брони)"]}>
+        <Table head={["Бронь", "Объект", "Заезд – выезд", "Нет", "Похоже, это они (без привязки к брони)"]}>
           {data.checkouts.map((c) => (
             <tr key={c.dealId}>
               <td style={cell}><Link href={`/admin-panel/accounting/deals/${c.dealId}`}>№{c.number}</Link> {c.guestName}</td>
               <td style={cell}>{c.assetName}</td>
-              <td style={cell}>{d(c.endDate)}</td>
-              <td style={{ ...cell, color: warn }}>{[c.noCleaning ? "уборки" : null, c.noLaundry ? "стирки" : null].filter(Boolean).join(", ")}</td>
+              <td style={{ ...cell, whiteSpace: "nowrap" }}>{d(c.startDate)} – {d(c.endDate)}</td>
+              <td style={{ ...cell, color: warn }}>{[c.noCleaning ? "уборки перед заездом" : null, c.noLaundry ? "стирки после выезда" : null].filter(Boolean).join(", ")}</td>
               <td style={cell}>{c.nearby.length ? c.nearby.map((n) => `№${n.number} ${n.category} ${formatKop(n.amountKop)}`).join("; ") : "—"}</td>
             </tr>
           ))}
