@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { approveOverrunAction, askOverrunAction, closeMonthAction, reopenMonthAction } from "@/app/actions/month-close";
+import { NORMS_TEXT } from "@/lib/expense-norms";
 import { formatKop } from "@/lib/money";
 import { getMonthCloseData, isMonth, monthLabel, shiftMonth } from "@/lib/month-close";
 import { requireOwner } from "@/lib/require-admin-panel";
@@ -87,7 +88,7 @@ export default async function MonthClosePage({ searchParams }: { searchParams: P
         title="Расходы сверх нормы"
         count={unapproved.length}
         good="всё в норме или согласовано"
-        hint="Норма: плановая уборка квартиры — 2 000 ₽, дома — 2 500 ₽; стирка — около 700 ₽ на заезд. Каждое превышение: вопрос тому, кто записал, — и согласование с пояснением."
+        hint={`Нормы: ${NORMS_TEXT}. Каждое превышение: вопрос тому, кто записал, — и согласование с пояснением.`}
       >
         {notAsked.length ? (
           <form action={askOverrunAction.bind(null, month, null)} style={{ margin: "0 0 0.6rem" }}>
