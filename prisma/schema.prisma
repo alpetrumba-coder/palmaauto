@@ -337,6 +337,8 @@ model CashAccount {
   responsible String?
   /// Начальный остаток в копейках (на дату начала учёта в системе).
   openingKop  Int             @default(0) @map("opening_kop")
+  /// История начального остатка: если его исправляли — что было, что стало и почему (видно на главной учёта и в протоколе перехода).
+  openingNote String?         @map("opening_note") @db.Text
   sortOrder   Int             @default(0) @map("sort_order")
   active      Boolean         @default(true)
   createdAt   DateTime        @default(now()) @map("created_at")

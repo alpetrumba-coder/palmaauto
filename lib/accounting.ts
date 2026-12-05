@@ -8,6 +8,7 @@ export type AccountBalance = {
   responsible: string | null;
   active: boolean;
   openingKop: number;
+  openingNote: string | null;
   incomeKop: number;
   expenseKop: number;
   handoverKop: number;
@@ -62,6 +63,7 @@ export async function getAccountBalances(): Promise<AccountBalance[]> {
       responsible: a.responsible,
       active: a.active,
       openingKop: a.openingKop,
+      openingNote: a.openingNote,
       incomeKop,
       expenseKop,
       handoverKop,

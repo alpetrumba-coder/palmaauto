@@ -54,7 +54,7 @@ export default async function OpeningBalancesPage() {
       ok = hide ? !!acc && !acc.active : !!acc;
       now = acc ? `${acc.active ? "активна" : "скрыта"}${acc.openingKop ? `, ${formatKop(acc.openingKop)}` : ""}` : "кассы нет";
     } else {
-      ok = !!acc && acc.name === newName && acc.openingKop === r.rub * 100 && acc.active;
+      ok = !!acc && acc.name === newName && acc.openingKop === Math.round(r.rub * 100) && acc.active;
       now = acc ? `${acc.name}: ${formatKop(acc.openingKop)}` : "кассы нет";
     }
     return { ...r, ok, now };
@@ -93,7 +93,7 @@ export default async function OpeningBalancesPage() {
       </p>
 
       <h2 style={h2}>Начальные остатки касс на 10.11</h2>
-      <p style={lead}>Согласованы 10.11. Всего {formatKop(totalRub * 100)}.</p>
+      <p style={lead}>Согласованы 10.11. Всего {formatKop(Math.round(totalRub * 100))}.</p>
       <div style={box}>
         <table style={{ width: "100%", minWidth: "48rem", borderCollapse: "collapse", fontSize: "13px" }}>
           <thead>
@@ -108,8 +108,11 @@ export default async function OpeningBalancesPage() {
             {openingRows.map((r) => (
               <tr key={r.name}>
                 <td style={{ ...cell, fontWeight: 600 }}>{r.name}</td>
-                <td style={{ ...cell, textAlign: "right", whiteSpace: "nowrap" }}>{r.rub === null ? "—" : formatKop(r.rub * 100)}</td>
-                <td style={cell}>{r.todo}</td>
+                <td style={{ ...cell, textAlign: "right", whiteSpace: "nowrap" }}>{r.rub === null ? "—" : formatKop(Math.round(r.rub * 100))}</td>
+                <td style={cell}>
+                  {r.todo}
+                  {r.history ? <div style={{ marginTop: "0.35rem", color: "#b26a00" }}>{r.history}</div> : null}
+                </td>
                 <td style={cell}>
                   <Mark ok={r.ok} text={r.now} />
                 </td>

@@ -86,6 +86,12 @@ export const DICTS: Record<DictEntity, DictSpec> = {
         inList: true,
         hint: "Сколько денег было в кассе на день начала учёта в системе (можно с копейками)",
       },
+      {
+        key: "openingNote",
+        label: "История начального остатка",
+        type: "textarea",
+        hint: "Если начальный остаток исправляли — обязательно напишите, какой был, какой стал и почему",
+      },
       sortField,
       activeField,
     ],

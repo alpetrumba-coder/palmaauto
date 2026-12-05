@@ -211,6 +211,11 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
             <div style={{ fontSize: "var(--text-xl)", fontWeight: 700, color: b.balanceKop < 0 ? "var(--color-danger, #b00020)" : undefined }}>
               {formatKop(b.balanceKop)}
             </div>
+            {b.openingNote ? (
+              <div title={b.openingNote} style={{ fontSize: "var(--text-xs)", color: "#b26a00", marginTop: "0.2rem" }}>
+                начальный остаток исправлен — наведите, чтобы прочитать
+              </div>
+            ) : null}
           </Link>
         ))}
       </div>
