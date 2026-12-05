@@ -11,6 +11,7 @@ import { applyText, detectIntent, dropIntentWord, missingFields, QUESTION, rende
 import { createLaundryOps, findLaundryTargets, splitEven } from "@/lib/laundry";
 import { findAccounts, matchCategory, parseAmount, parseDealNumbers } from "@/lib/telegram-parse";
 import { ensureCommissionPair } from "@/lib/deal-commission";
+import { expenseNormKop, normLabel } from "@/lib/expense-norms";
 import { handleQuestionCallback, tryAnswerQuestion } from "@/lib/staff-questions";
 import { buttonLabel, logTelegram } from "@/lib/telegram-log";
 import { continueRepair, handleRepairCallback, handleRepairPhoto, isRepairIntent, REPAIR_HELP, startRepair } from "@/lib/telegram-repair";
@@ -192,6 +193,15 @@ async function sanityWarnings(d: OpDraft, refs: Refs, deal: DealRow | null): Pro
         const same = await prisma.operation.count({ where: { categoryId: cat.id, voidedAt: null, OR: [{ asset: { kind } }, { deal: { asset: { kind } } }] } });
         if (same === 0) w.push(`«${cat.name}» раньше ни разу не записывалась на ${kind === "CAR" ? "машины" : "квартиры"}.`);
       }
+    }
+  }
+
+  // нормы уборки и стирки (решение владельца 05.12): дороже — объяснить причину
+  if (d.type === "EXPENSE" && cat && amt > 0) {
+    const assetName = deal?.asset.name ?? refs.assets.find((a) => a.id === d.assetId)?.name;
+    const norm = expenseNormKop(cat.name, assetName);
+    if (norm && amt > norm) {
+      w.push(`«${cat.name}» ${rub(amt)} — дороже нормы ${rub(norm)} (${normLabel(cat.name, assetName)}). Напишите в комментарии, почему дороже: владелец согласует при закрытии месяца.`);
     }
   }
 
