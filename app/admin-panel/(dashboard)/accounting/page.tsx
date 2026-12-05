@@ -85,7 +85,7 @@ const NAV_GROUPS: { title: string; ownerOnly?: boolean; items: { href: string; l
     title: "Настройки",
     ownerOnly: true,
     items: [
-      { href: "/admin-panel/accounting/close", label: "Закрытие месяца", hint: "Проверки перед закрытием, сверка остатков, запрет правок в закрытом месяце" },
+      { href: "/admin-panel/accounting/close", label: "Закрытие месяца", hint: "Журнал по месяцам: что выяснить, вопросы и ответы, галочки, сверка остатков" },
       { href: "/admin-panel/dictionaries", label: "Справочники", hint: "Объекты, кассы, статьи, каналы продаж" },
       { href: "/admin-panel/accounting/import", label: "Импорт истории", hint: "Разовая загрузка старых данных из Excel" },
       { href: "/admin-panel/accounting/opening", label: "Ввод первоначальных остатков", hint: "Протокол перехода 10.11: остатки касс и решения по броням" },
@@ -153,6 +153,11 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
               {b.label}
             </Link>
           ))}
+          {session.role === "OWNER" ? (
+            <Link href="/admin-panel/accounting/close" title="Журнал закрытия по каждому месяцу: что выяснить, кого спросили, ответы, галочки" style={{ ...bigBtn, background: "var(--color-surface)", color: "var(--color-text)", border: "2px solid var(--color-accent)" }}>
+              Закрытие месяца
+            </Link>
+          ) : null}
         </div>
       </div>
       <p style={{ margin: "0.5rem 0 1.5rem", fontSize: "var(--text-sm)", color: "var(--color-text-secondary)" }}>

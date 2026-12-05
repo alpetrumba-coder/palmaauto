@@ -706,9 +706,12 @@ model StaffQuestion {
   resolution   String?   @db.Text
   /// Вопрос по конкретной операции (например, расход сверх нормы).
   operationId  String?   @map("operation_id")
+  /// К закрытию какого месяца относится вопрос (YYYY-MM) — виден в журнале закрытия этого месяца.
+  month        String?
 
   @@index([staffId, status])
   @@index([operationId])
+  @@index([month])
   @@map("staff_questions")
 }
 
@@ -726,4 +729,27 @@ model MonthClosing {
 
   @@index([month])
   @@map("month_closings")
+}
+
+/// Журнал закрытия месяца: todo — что выяснить (галочка «выяснено» и что сделали), note — запись в журнал «что сделали»,
+/// balance — сверка остатка кассы с фактом (accountId, factKop).
+model MonthCloseItem {
+  id         String    @id @default(cuid())
+  /// YYYY-MM
+  month      String
+  kind       String    @default("todo")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  createdBy  String    @map("created_by")
+  title      String
+  details    String?   @db.Text
+  /// open | done
+  status     String    @default("open")
+  resolution String?   @db.Text
+  doneBy     String?   @map("done_by")
+  doneAt     DateTime? @map("done_at")
+  accountId  String?   @map("account_id")
+  factKop    Int?      @map("fact_kop")
+
+  @@index([month])
+  @@map("month_close_items")
 }

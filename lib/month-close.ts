@@ -119,6 +119,36 @@ export type CheckoutGap = {
   nearby: { number: number; category: string; amountKop: number }[];
 };
 
+export type MonthQuestion = {
+  id: string;
+  number: number;
+  createdAt: Date;
+  createdBy: string;
+  staffName: string;
+  topic: string | null;
+  dealNumber: number | null;
+  text: string;
+  status: string;
+  answer: string | null;
+  answeredAt: Date | null;
+  resolution: string | null;
+};
+
+export type MonthItem = {
+  id: string;
+  kind: string;
+  createdAt: Date;
+  createdBy: string;
+  title: string;
+  details: string | null;
+  status: string;
+  resolution: string | null;
+  doneBy: string | null;
+  doneAt: Date | null;
+  accountId: string | null;
+  factKop: number | null;
+};
+
 export type MonthCloseData = {
   month: string;
   from: string;
@@ -132,7 +162,17 @@ export type MonthCloseData = {
   overruns: Overrun[];
   checkouts: CheckoutGap[];
   unpaid: ExpectedReceipt[];
-  openQuestions: { number: number; staffName: string; topic: string | null; text: string; status: string; answer: string | null }[];
+  /** Вопросы сотрудникам по этому месяцу (все, включая разобранные) — журнал «кого спросили, кто ответил». */
+  questions: MonthQuestion[];
+  /** Открытые вопросы без привязки к месяцу (старые) — чтобы не потерялись. */
+  otherOpenQuestions: number;
+  /** Пункты «что выяснить», записи журнала и сверка остатков. */
+  items: MonthItem[];
+  /** Доходы и расходы месяца (как в отчёте «по объектам»). */
+  money: { incomeKop: number; expenseKop: number };
+  /** Чек-лист готовности: всё ok — месяц можно закрывать (после обзора владельцу). */
+  checklist: { key: string; label: string; ok: boolean; detail: string }[];
+  ready: boolean;
   needsReview: { number: number; date: string; amountKop: number; reviewNote: string | null }[];
   balances: CloseBalance[];
   journal: { month: string; action: string; at: Date; by: string; note: string | null }[];
@@ -244,12 +284,35 @@ export async function getMonthCloseData(month: string, today = new Date()): Prom
   const unpaid = (await getExpectedReceipts(today)).filter((r) => r.date <= toStr);
 
   // 4) открытые вопросы, 5) «проверить», 6) остатки
-  const [openQs, review, balances, journal] = await Promise.all([
-    prisma.staffQuestion.findMany({ where: { status: { not: "closed" } }, orderBy: { number: "asc" } }),
+  const [monthQs, otherOpen, items, review, balances, journal, money] = await Promise.all([
+    prisma.staffQuestion.findMany({ where: { month }, orderBy: { number: "asc" } }),
+    prisma.staffQuestion.count({ where: { month: null, status: { not: "closed" } } }),
+    prisma.monthCloseItem.findMany({ where: { month }, orderBy: { createdAt: "asc" } }),
     prisma.operation.findMany({ where: { voidedAt: null, needsReview: true, date: dateIn }, select: { number: true, date: true, amountKop: true, reviewNote: true }, orderBy: { number: "asc" } }),
     balancesAt(toStr),
-    prisma.monthClosing.findMany({ orderBy: { at: "desc" }, take: 30 }),
+    prisma.monthClosing.findMany({ where: { month }, orderBy: { at: "desc" }, take: 30 }),
+    prisma.operation.groupBy({
+      by: ["type"],
+      where: { voidedAt: null, needsReview: false, type: { in: ["INCOME", "EXPENSE"] }, date: dateIn, category: { name: { not: { startsWith: "Служебное:" } } } },
+      _sum: { amountKop: true },
+    }),
   ]);
+
+  // сверка остатков: последняя запись факта по каждой кассе
+  const factOf = (accountId: string) => [...items].reverse().find((i) => i.kind === "balance" && i.accountId === accountId) ?? null;
+  const balanceChecked = balances.map((b) => ({ b, f: factOf(b.id) }));
+  const balanceOk = balanceChecked.every(({ b, f }) => f && f.status === "done" && (f.factKop === b.endKop || !!f.resolution));
+  const todos = items.filter((i) => i.kind === "todo");
+  const openQ = monthQs.filter((q) => q.status !== "closed");
+  const checklist = [
+    { key: "norms", label: "Расходы сверх нормы согласованы", ok: overruns.every((o) => !!o.approvedBy), detail: `${overruns.filter((o) => !o.approvedBy).length} не согласовано` },
+    { key: "cleaning", label: "Уборка перед заездами и стирка после выездов", ok: checkouts.length === 0, detail: `${checkouts.length} брон.` },
+    { key: "unpaid", label: "Ожидаемые деньги получены или объяснены", ok: unpaid.length === 0, detail: `${unpaid.length} брон.` },
+    { key: "review", label: "Нет операций «проверить»", ok: review.length === 0, detail: `${review.length} опер.` },
+    { key: "questions", label: "Вопросы сотрудникам разобраны", ok: openQ.length === 0, detail: `${openQ.length} открыто` },
+    { key: "todos", label: "Пункты «что выяснить» закрыты", ok: todos.every((t) => t.status === "done"), detail: `${todos.filter((t) => t.status !== "done").length} открыто` },
+    { key: "balances", label: "Остатки касс сверены с фактом", ok: balanceOk, detail: `${balanceChecked.filter(({ b, f }) => !(f && f.status === "done" && (f.factKop === b.endKop || f.resolution))).length} касс не сверено` },
+  ];
 
   return {
     month,
@@ -263,7 +326,25 @@ export async function getMonthCloseData(month: string, today = new Date()): Prom
     overruns,
     checkouts,
     unpaid,
-    openQuestions: openQs.map((q) => ({ number: q.number, staffName: q.staffName, topic: q.topic, text: q.text, status: q.status, answer: q.answer })),
+    questions: monthQs.map((q) => ({
+      id: q.id,
+      number: q.number,
+      createdAt: q.createdAt,
+      createdBy: q.createdBy,
+      staffName: q.staffName,
+      topic: q.topic,
+      dealNumber: q.dealNumber,
+      text: q.text,
+      status: q.status,
+      answer: q.answer,
+      answeredAt: q.answeredAt,
+      resolution: q.resolution,
+    })),
+    otherOpenQuestions: otherOpen,
+    items: items.map((i) => ({ id: i.id, kind: i.kind, createdAt: i.createdAt, createdBy: i.createdBy, title: i.title, details: i.details, status: i.status, resolution: i.resolution, doneBy: i.doneBy, doneAt: i.doneAt, accountId: i.accountId, factKop: i.factKop })),
+    money: { incomeKop: money.find((m) => m.type === "INCOME")?._sum.amountKop ?? 0, expenseKop: money.find((m) => m.type === "EXPENSE")?._sum.amountKop ?? 0 },
+    checklist,
+    ready: checklist.every((c) => c.ok),
     needsReview: review.map((r) => ({ number: r.number, date: r.date.toISOString().slice(0, 10), amountKop: r.amountKop, reviewNote: r.reviewNote })),
     balances,
     journal: journal.map((j) => ({ month: j.month, action: j.action, at: j.at, by: j.by, note: j.note })),
