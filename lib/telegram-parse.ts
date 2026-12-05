@@ -194,7 +194,18 @@ export function matchAsset(text: string, assets: PAsset[]): PAsset | null {
         if (a) return a;
       }
     }
-    return null;
+    // падежи и опечатки квартир: «матис», «в матисе», «классике», «мансарду» — по основе слова названия
+    const words = t.trim().split(/\s+/);
+    const byStem = assets.filter((a) => {
+      if (a.kind !== "APARTMENT") return false;
+      const stems = norm(a.name)
+        .split(/\s+/)
+        .filter((w) => w.length >= 4 && !["дом", "на"].includes(w))
+        .map((w) => w.replace(/[аяеоиыуьй]+$/, "").replace(/(.)\1$/, "$1"))
+        .filter((st) => st.length >= 4);
+      return stems.some((st) => words.some((w) => w.startsWith(st)));
+    });
+    return byStem.length === 1 ? byStem[0] : null;
   }
   return hits.length === 1 ? hits[0] : (hits.sort((a, b) => b.name.length - a.name.length)[0] ?? null);
 }
