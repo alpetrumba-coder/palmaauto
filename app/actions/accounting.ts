@@ -6,6 +6,7 @@ import { START_DATE_KEY } from "@/lib/accounting";
 import { deleteSetting, setSetting } from "@/lib/app-settings";
 import { buildOperationData, type OperationInput } from "@/lib/operation-build";
 import { COMMISSION_PAIR_BY, ensureCommissionPair } from "@/lib/deal-commission";
+import { closedMonthError } from "@/lib/month-close";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPanelSession, requireOwner } from "@/lib/require-admin-panel";
 
@@ -32,6 +33,8 @@ export async function updateOperationAction(id: string, input: OperationInput): 
   const existing = await prisma.operation.findUnique({ where: { id } });
   if (!existing) return { ok: false, error: "Операция не найдена." };
   if (existing.voidedAt) return { ok: false, error: "Аннулированную операцию изменить нельзя." };
+  const closedOld = await closedMonthError(existing.date);
+  if (closedOld) return { ok: false, error: closedOld };
   const res = await buildOperationData(input, { skipBinding: existing.isImported });
   if ("error" in res) return { ok: false, error: res.error };
   await prisma.operation.update({ where: { id }, data: res.data });
@@ -46,6 +49,8 @@ export async function voidOperationAction(id: string): Promise<AccountingResult>
   const existing = await prisma.operation.findUnique({ where: { id } });
   if (!existing) return { ok: false, error: "Операция не найдена." };
   if (existing.voidedAt) return { ok: false, error: "Операция уже аннулирована." };
+  const closed = await closedMonthError(existing.date);
+  if (closed) return { ok: false, error: closed };
   await prisma.operation.update({ where: { id }, data: { voidedAt: new Date(), voidedBy: me.name } });
   // приход аннулирован — вместе с ним аннулируется автоматическая пара комиссии, созданная к нему
   if (existing.type === "INCOME" && existing.dealId) {

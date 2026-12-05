@@ -85,6 +85,7 @@ const NAV_GROUPS: { title: string; ownerOnly?: boolean; items: { href: string; l
     title: "Настройки",
     ownerOnly: true,
     items: [
+      { href: "/admin-panel/accounting/close", label: "Закрытие месяца", hint: "Проверки перед закрытием, сверка остатков, запрет правок в закрытом месяце" },
       { href: "/admin-panel/dictionaries", label: "Справочники", hint: "Объекты, кассы, статьи, каналы продаж" },
       { href: "/admin-panel/accounting/import", label: "Импорт истории", hint: "Разовая загрузка старых данных из Excel" },
       { href: "/admin-panel/accounting/opening", label: "Ввод первоначальных остатков", hint: "Протокол перехода 10.11: остатки касс и решения по броням" },

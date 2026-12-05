@@ -24,34 +24,34 @@ enum UserRole {
 
 /// Пользователь: вход по email/паролю (хэш в passwordHash).
 model User {
-  id           String               @id @default(cuid())
+  id                            String                @id @default(cuid())
   /// Уникальный email для входа и связи
-  email        String               @unique
+  email                         String                @unique
   /// Bcrypt-хэш пароля; null — вход по паролю недоступен (старые записи).
-  passwordHash String?              @map("password_hash")
-  createdAt    DateTime             @default(now()) @map("created_at")
-  updatedAt    DateTime             @updatedAt @map("updated_at")
-  role         UserRole             @default(CUSTOMER)
+  passwordHash                  String?               @map("password_hash")
+  createdAt                     DateTime              @default(now()) @map("created_at")
+  updatedAt                     DateTime              @updatedAt @map("updated_at")
+  role                          UserRole              @default(CUSTOMER)
   /// Профиль клиента (редактирование в админ-панели и позже в личном кабинете).
-  lastName     String?              @map("last_name")
-  firstName    String?              @map("first_name")
-  patronymic   String?
-  phone        String?
-  address      String?              @db.Text
+  lastName                      String?               @map("last_name")
+  firstName                     String?               @map("first_name")
+  patronymic                    String?
+  phone                         String?
+  address                       String?               @db.Text
   /// Паспортные данные (серия, номер, кем выдан); хранить и показывать только доверенным ролям.
-  passportData String?              @map("passport_data") @db.Text
+  passportData                  String?               @map("passport_data") @db.Text
   /// Возраст полных лет (для договора аренды).
-  ageYears     Int?                 @map("age_years")
+  ageYears                      Int?                  @map("age_years")
   /// Серия паспорта (структурировано для PDF договора).
-  passportSeries   String?          @map("passport_series")
-  passportNumber   String?          @map("passport_number")
-  passportIssuedBy String?          @map("passport_issued_by") @db.Text
+  passportSeries                String?               @map("passport_series")
+  passportNumber                String?               @map("passport_number")
+  passportIssuedBy              String?               @map("passport_issued_by") @db.Text
   /// Дата обезличивания/удаления персональных данных (по запросу или по ретеншну).
-  personalDataErasedAt DateTime?    @map("personal_data_erased_at")
-  resetTokens  PasswordResetToken[]
-  bookings     Booking[]
-  consents     ConsentRecord[]
-  personalDataErasures PersonalDataErasure[] @relation("erasure_user")
+  personalDataErasedAt          DateTime?             @map("personal_data_erased_at")
+  resetTokens                   PasswordResetToken[]
+  bookings                      Booking[]
+  consents                      ConsentRecord[]
+  personalDataErasures          PersonalDataErasure[] @relation("erasure_user")
   performedPersonalDataErasures PersonalDataErasure[] @relation("erasure_performed_by")
 
   @@map("users")
@@ -71,32 +71,32 @@ model PasswordResetToken {
 
 /// Автомобиль в автопарке (витрина: только active = true).
 model Car {
-  id              String     @id @default(cuid())
+  id                      String     @id @default(cuid())
   /// Стабильный URL-сегмент, например toyota-camry
-  slug            String     @unique
-  make            String
-  model           String
-  description     String     @db.Text
+  slug                    String     @unique
+  make                    String
+  model                   String
+  description             String     @db.Text
   /// Цена за сутки в целых рублях (без копеек).
-  pricePerDayRub  Int        @map("price_per_day_rub")
+  pricePerDayRub          Int        @map("price_per_day_rub")
   /// Минимальный срок аренды в сутках (включительно).
-  minRentalDays   Int        @default(1) @map("min_rental_days")
+  minRentalDays           Int        @default(1) @map("min_rental_days")
   /// Данные для договора аренды (PDF).
-  modelYear                 Int?    @map("model_year")
-  color                     String?
-  plateNumber               String? @map("plate_number")
-  registrationCertificate   String? @map("registration_certificate") @db.Text
+  modelYear               Int?       @map("model_year")
+  color                   String?
+  plateNumber             String?    @map("plate_number")
+  registrationCertificate String?    @map("registration_certificate") @db.Text
   /// Порядок на витрине (меньше — выше в списке).
-  sortOrder         Int        @default(100) @map("sort_order")
+  sortOrder               Int        @default(100) @map("sort_order")
   /// Ссылка на видео ВКонтакте (vk.com / vkvideo.ru).
-  videoUrl          String?    @map("video_url") @db.VarChar(500)
-  active          Boolean    @default(true)
+  videoUrl                String?    @map("video_url") @db.VarChar(500)
+  active                  Boolean    @default(true)
   /// Тестовая машина: не показывается на сайте и не учитывается в отчётах.
-  isTest          Boolean    @default(false) @map("is_test")
-  createdAt       DateTime   @default(now()) @map("created_at")
-  updatedAt       DateTime   @updatedAt @map("updated_at")
-  images          CarImage[]
-  bookings        Booking[]
+  isTest                  Boolean    @default(false) @map("is_test")
+  createdAt               DateTime   @default(now()) @map("created_at")
+  updatedAt               DateTime   @updatedAt @map("updated_at")
+  images                  CarImage[]
+  bookings                Booking[]
 
   @@map("cars")
 }
@@ -127,52 +127,52 @@ enum ConsentType {
 
 /// Бронь: startDate — выдача, endDate — возврат; сутки считаются по ночам между датами.
 model Booking {
-  id            String        @id @default(cuid())
+  id                       String             @id @default(cuid())
   /// Клиент сайта (личный кабинет). Для брони из админки по телефону может быть пустым — данные туриста в guest*.
-  userId        String?       @map("user_id")
-  carId         String        @map("car_id")
-  startDate     DateTime      @map("start_date") @db.Date
-  endDate       DateTime      @map("end_date") @db.Date
-  status        BookingStatus @default(PENDING_PAYMENT)
-  paymentPlan   BookingPaymentPlan @default(FULL) @map("payment_plan")
-  paidAmountRub Int           @default(0) @map("paid_amount_rub")
-  totalPriceRub Int           @map("total_price_rub")
-  pickupMode    BookingPlaceMode @default(OFFICE) @map("pickup_mode")
-  pickupAddress String?          @map("pickup_address") @db.Text
-  pickupFeeRub  Int              @default(0) @map("pickup_fee_rub")
-  pickupTimeSlot String?         @map("pickup_time_slot") @db.VarChar(20)
-  dropoffMode   BookingPlaceMode @default(OFFICE) @map("dropoff_mode")
-  dropoffAddress String?         @map("dropoff_address") @db.Text
-  dropoffFeeRub Int              @default(0) @map("dropoff_fee_rub")
-  dropoffTimeSlot String?        @map("dropoff_time_slot") @db.VarChar(20)
-  secondDriverEnabled Boolean @default(false) @map("second_driver_enabled")
-  secondDriverFirstName String? @map("second_driver_first_name")
-  secondDriverLastName String? @map("second_driver_last_name")
-  secondDriverAgeYears Int? @map("second_driver_age_years")
-  secondDriverPassportData String? @map("second_driver_passport_data") @db.Text
-  secondDriverFeeRub Int @default(0) @map("second_driver_fee_rub")
-  childSeatEnabled Boolean @default(false) @map("child_seat_enabled")
-  childSeatFeeRub Int @default(0) @map("child_seat_fee_rub")
+  userId                   String?            @map("user_id")
+  carId                    String             @map("car_id")
+  startDate                DateTime           @map("start_date") @db.Date
+  endDate                  DateTime           @map("end_date") @db.Date
+  status                   BookingStatus      @default(PENDING_PAYMENT)
+  paymentPlan              BookingPaymentPlan @default(FULL) @map("payment_plan")
+  paidAmountRub            Int                @default(0) @map("paid_amount_rub")
+  totalPriceRub            Int                @map("total_price_rub")
+  pickupMode               BookingPlaceMode   @default(OFFICE) @map("pickup_mode")
+  pickupAddress            String?            @map("pickup_address") @db.Text
+  pickupFeeRub             Int                @default(0) @map("pickup_fee_rub")
+  pickupTimeSlot           String?            @map("pickup_time_slot") @db.VarChar(20)
+  dropoffMode              BookingPlaceMode   @default(OFFICE) @map("dropoff_mode")
+  dropoffAddress           String?            @map("dropoff_address") @db.Text
+  dropoffFeeRub            Int                @default(0) @map("dropoff_fee_rub")
+  dropoffTimeSlot          String?            @map("dropoff_time_slot") @db.VarChar(20)
+  secondDriverEnabled      Boolean            @default(false) @map("second_driver_enabled")
+  secondDriverFirstName    String?            @map("second_driver_first_name")
+  secondDriverLastName     String?            @map("second_driver_last_name")
+  secondDriverAgeYears     Int?               @map("second_driver_age_years")
+  secondDriverPassportData String?            @map("second_driver_passport_data") @db.Text
+  secondDriverFeeRub       Int                @default(0) @map("second_driver_fee_rub")
+  childSeatEnabled         Boolean            @default(false) @map("child_seat_enabled")
+  childSeatFeeRub          Int                @default(0) @map("child_seat_fee_rub")
   /// Данные туриста при брони из админки (без отдельной карточки пользователя).
-  guestLastName        String? @map("guest_last_name")
-  guestFirstName       String? @map("guest_first_name")
-  guestPatronymic      String? @map("guest_patronymic")
-  guestBirthYear       Int?    @map("guest_birth_year")
-  guestPassportSeries  String? @map("guest_passport_series")
-  guestPassportNumber  String? @map("guest_passport_number")
-  guestPhone           String? @map("guest_phone")
-  guestMessenger       String? @map("guest_messenger")
+  guestLastName            String?            @map("guest_last_name")
+  guestFirstName           String?            @map("guest_first_name")
+  guestPatronymic          String?            @map("guest_patronymic")
+  guestBirthYear           Int?               @map("guest_birth_year")
+  guestPassportSeries      String?            @map("guest_passport_series")
+  guestPassportNumber      String?            @map("guest_passport_number")
+  guestPhone               String?            @map("guest_phone")
+  guestMessenger           String?            @map("guest_messenger")
   /// Снимок данных арендатора для генерации договора (PDF).
-  contractMeta  Json?       @map("contract_meta")
+  contractMeta             Json?              @map("contract_meta")
   /// Комментарий администратора к заказу (только админ-панель).
-  adminComment  String?     @map("admin_comment") @db.Text
+  adminComment             String?            @map("admin_comment") @db.Text
   /// Тестовый заказ: не учитывается в отчётах.
-  isTest        Boolean       @default(false) @map("is_test")
-  consents      ConsentRecord[]
-  createdAt     DateTime      @default(now()) @map("created_at")
-  updatedAt     DateTime      @updatedAt @map("updated_at")
-  user          User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  car           Car           @relation(fields: [carId], references: [id], onDelete: Cascade)
+  isTest                   Boolean            @default(false) @map("is_test")
+  consents                 ConsentRecord[]
+  createdAt                DateTime           @default(now()) @map("created_at")
+  updatedAt                DateTime           @updatedAt @map("updated_at")
+  user                     User?              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  car                      Car                @relation(fields: [carId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([carId])
@@ -206,8 +206,8 @@ model PersonalDataErasure {
   reason        String   @db.VarChar(120)
   note          String?  @db.Text
 
-  user          User     @relation("erasure_user", fields: [userId], references: [id], onDelete: Cascade)
-  performedBy   User?    @relation("erasure_performed_by", fields: [performedById], references: [id], onDelete: SetNull)
+  user        User  @relation("erasure_user", fields: [userId], references: [id], onDelete: Cascade)
+  performedBy User? @relation("erasure_performed_by", fields: [performedById], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([performedAt])
@@ -230,14 +230,14 @@ model CarImage {
 
 /// Дополнительные услуги (Приложение №3 к договору): цена за сутки и/или текст фиксированной цены.
 model ExtraService {
-  id                 String   @id @default(cuid())
-  name               String
-  pricePerDayRub     Int      @default(0) @map("price_per_day_rub")
-  nonDailyPriceText  String?  @map("non_daily_price_text") @db.VarChar(200)
-  sortOrder          Int      @default(0) @map("sort_order")
-  active             Boolean  @default(true)
-  createdAt          DateTime @default(now()) @map("created_at")
-  updatedAt          DateTime @updatedAt @map("updated_at")
+  id                String   @id @default(cuid())
+  name              String
+  pricePerDayRub    Int      @default(0) @map("price_per_day_rub")
+  nonDailyPriceText String?  @map("non_daily_price_text") @db.VarChar(200)
+  sortOrder         Int      @default(0) @map("sort_order")
+  active            Boolean  @default(true)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
 
   @@map("extra_services")
 }
@@ -253,23 +253,23 @@ enum StaffRole {
 
 /// Сотрудник с личным входом в админ-панель (отдельно от клиентов сайта).
 model StaffUser {
-  id           String    @id @default(cuid())
+  id                   String       @id @default(cuid())
   /// Логин для входа (email), в нижнем регистре.
-  login        String    @unique
-  name         String
-  passwordHash String    @map("password_hash")
-  role         StaffRole @default(OPERATOR)
-  active       Boolean   @default(true)
-  lastLoginAt  DateTime? @map("last_login_at")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
+  login                String       @unique
+  name                 String
+  passwordHash         String       @map("password_hash")
+  role                 StaffRole    @default(OPERATOR)
+  active               Boolean      @default(true)
+  lastLoginAt          DateTime?    @map("last_login_at")
+  createdAt            DateTime     @default(now()) @map("created_at")
+  updatedAt            DateTime     @updatedAt @map("updated_at")
   /// Привязанный чат Telegram-бота (после ввода кода /start).
-  telegramChatId      BigInt?   @unique @map("telegram_chat_id")
+  telegramChatId       BigInt?      @unique @map("telegram_chat_id")
   /// Одноразовый код для привязки Telegram (владелец показывает, сотрудник вводит боту).
-  telegramLinkCode     String?   @unique @map("telegram_link_code")
-  telegramLinkExpires  DateTime? @map("telegram_link_expires")
+  telegramLinkCode     String?      @unique @map("telegram_link_code")
+  telegramLinkExpires  DateTime?    @map("telegram_link_expires")
   /// Касса по умолчанию для команд бота («расход», «остаток»).
-  defaultCashAccountId String?   @map("default_cash_account_id")
+  defaultCashAccountId String?      @map("default_cash_account_id")
   defaultCashAccount   CashAccount? @relation(fields: [defaultCashAccountId], references: [id])
 
   @@map("staff_users")
@@ -294,29 +294,29 @@ enum AssetKind {
 
 /// Объект учёта: квартира/дом или автомобиль.
 model Asset {
-  id           String    @id @default(cuid())
-  kind         AssetKind
-  name         String
+  id            String      @id @default(cuid())
+  kind          AssetKind
+  name          String
   /// Адрес или госномер.
-  address      String?
-  projectId    String?   @map("project_id")
+  address       String?
+  projectId     String?     @map("project_id")
   /// Внешний собственник (имя). Пусто — объект компании: расчёт «доли собственника» не нужен.
-  ownerName    String?   @map("owner_name")
+  ownerName     String?     @map("owner_name")
   /// Доля внешнего собственника в % (остаток — УК); имеет смысл, только если ownerName задан.
-  ownerSharePct Int      @default(65) @map("owner_share_pct")
+  ownerSharePct Int         @default(65) @map("owner_share_pct")
   /// Название объекта в RealtyCalendar (для сопоставления броней).
-  rcName       String?   @map("rc_name")
+  rcName        String?     @map("rc_name")
   /// Как объект назывался в УК.xlsx (для импорта истории), по одному названию в строке.
-  aliases      String?   @db.Text
+  aliases       String?     @db.Text
   /// Связь с машиной сайта проката (slug из таблицы cars).
-  carSlug      String?   @map("car_slug")
-  sortOrder    Int       @default(0) @map("sort_order")
-  active       Boolean   @default(true)
-  project      Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  deals        Deal[]
-  operations   Operation[]
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
+  carSlug       String?     @map("car_slug")
+  sortOrder     Int         @default(0) @map("sort_order")
+  active        Boolean     @default(true)
+  project       Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  deals         Deal[]
+  operations    Operation[]
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
 
   @@unique([kind, name])
   @@map("assets")
@@ -330,20 +330,20 @@ enum CashAccountKind {
 
 /// Касса / счёт: карта, наличные у сотрудника, онлайн-кошелёк.
 model CashAccount {
-  id          String          @id @default(cuid())
-  name        String          @unique
-  kind        CashAccountKind
+  id           String          @id @default(cuid())
+  name         String          @unique
+  kind         CashAccountKind
   /// Ответственный (имя) — чьи деньги.
-  responsible String?
+  responsible  String?
   /// Начальный остаток в копейках (на дату начала учёта в системе).
-  openingKop  Int             @default(0) @map("opening_kop")
+  openingKop   Int             @default(0) @map("opening_kop")
   /// История начального остатка: если его исправляли — что было, что стало и почему (видно на главной учёта и в протоколе перехода).
-  openingNote String?         @map("opening_note") @db.Text
-  sortOrder   Int             @default(0) @map("sort_order")
-  active      Boolean         @default(true)
-  createdAt   DateTime        @default(now()) @map("created_at")
-  operations  Operation[]     @relation("OperationAccount")
-  incoming    Operation[]     @relation("OperationToAccount")
+  openingNote  String?         @map("opening_note") @db.Text
+  sortOrder    Int             @default(0) @map("sort_order")
+  active       Boolean         @default(true)
+  createdAt    DateTime        @default(now()) @map("created_at")
+  operations   Operation[]     @relation("OperationAccount")
+  incoming     Operation[]     @relation("OperationToAccount")
   staffDefault StaffUser[]
 
   @@map("cash_accounts")
@@ -362,17 +362,17 @@ enum CategoryNature {
 
 /// Статья доходов/расходов (очищенный справочник из УК.xlsx).
 model Category {
-  id        String         @id @default(cuid())
-  name      String         @unique
-  kind      CategoryKind
-  nature    CategoryNature @default(VARIABLE)
-  sortOrder Int            @default(0) @map("sort_order")
-  active    Boolean        @default(true)
+  id         String         @id @default(cuid())
+  name       String         @unique
+  kind       CategoryKind
+  nature     CategoryNature @default(VARIABLE)
+  sortOrder  Int            @default(0) @map("sort_order")
+  active     Boolean        @default(true)
   /// К чему обязательно привязывать операцию по статье: "deal" — к заезду, "object" — к объекту, "general" — общий (с комментарием); null — без требования.
-  binding   String?
+  binding    String?
   /// Названия статьи в УК.xlsx (для импорта истории), по одному названию в строке.
-  aliases   String?        @db.Text
-  createdAt DateTime       @default(now()) @map("created_at")
+  aliases    String?        @db.Text
+  createdAt  DateTime       @default(now()) @map("created_at")
   operations Operation[]
 
   @@map("categories")
@@ -407,38 +407,38 @@ enum DealStatus {
 
 /// Заезд (квартира) или аренда авто: сумма, срок, оплаты и расходы цепляются операциями.
 model Deal {
-  id             String      @id @default(cuid())
+  id             String       @id @default(cuid())
   /// Сквозной номер для людей («Заезд №123»).
-  number         Int         @unique @default(autoincrement())
-  assetId        String      @map("asset_id")
-  channelId      String?     @map("channel_id")
-  guestName      String      @map("guest_name")
+  number         Int          @unique @default(autoincrement())
+  assetId        String       @map("asset_id")
+  channelId      String?      @map("channel_id")
+  guestName      String       @map("guest_name")
   phone          String?
-  startDate      DateTime    @map("start_date") @db.Date
-  endDate        DateTime    @map("end_date") @db.Date
+  startDate      DateTime     @map("start_date") @db.Date
+  endDate        DateTime     @map("end_date") @db.Date
   /// Сумма заезда/аренды, которую платит гость (брутто), коп.
-  grossKop       Int         @map("gross_kop")
+  grossKop       Int          @map("gross_kop")
   /// Комиссия площадки, коп.
-  commissionKop  Int         @default(0) @map("commission_kop")
-  comment        String?     @db.Text
-  status         DealStatus  @default(ACTIVE)
+  commissionKop  Int          @default(0) @map("commission_kop")
+  comment        String?      @db.Text
+  status         DealStatus   @default(ACTIVE)
   /// Бронь машины на сайте: аренда создаётся и обновляется из неё (lib/car-deals.ts).
-  siteBookingId  String?     @unique @map("site_booking_id")
+  siteBookingId  String?      @unique @map("site_booking_id")
   /// Номер брони в RealtyCalendar: по нему сверка находит заезд (ставится автоматически при точном совпадении).
-  rcBookingId    Int?        @unique @map("rc_booking_id")
+  rcBookingId    Int?         @unique @map("rc_booking_id")
   /// Когда сверка впервые не нашла связанную бронь в RealtyCalendar (null — бронь на месте или связи нет).
-  rcMissingSince DateTime?   @map("rc_missing_since")
+  rcMissingSince DateTime?    @map("rc_missing_since")
   /// Последние значения из RC, которые мы применили (даты, гость, сумма): по ним видно, что в RC изменилось.
-  rcSnapshot     Json?       @map("rc_snapshot")
+  rcSnapshot     Json?        @map("rc_snapshot")
   /// «Оплачено» по RealtyCalendar (предоплата там), обновляется ежедневной сверкой. Только отметка, не деньги в кассах.
-  rcPaidKop      Int?        @map("rc_paid_kop")
+  rcPaidKop      Int?         @map("rc_paid_kop")
   /// Долгосрочная бронь: фиксированный платёж в месяц (коп.). Пусто — полные месяцы делятся поровну (lib/deal-schedule.ts).
-  monthlyKop     Int?        @map("monthly_kop")
-  createdBy      String      @map("created_by")
-  createdAt      DateTime    @default(now()) @map("created_at")
-  updatedAt      DateTime    @updatedAt @map("updated_at")
-  asset          Asset       @relation(fields: [assetId], references: [id])
-  channel        Channel?    @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  monthlyKop     Int?         @map("monthly_kop")
+  createdBy      String       @map("created_by")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  asset          Asset        @relation(fields: [assetId], references: [id])
+  channel        Channel?     @relation(fields: [channelId], references: [id], onDelete: SetNull)
   operations     Operation[]
   changes        DealChange[]
 
@@ -472,36 +472,40 @@ enum OperationType {
 
 /// Строка журнала: приход, расход, перемещение или сдача в Рубин.
 model Operation {
-  id          String        @id @default(cuid())
-  number      Int           @unique @default(autoincrement())
-  date        DateTime      @db.Date
-  type        OperationType
-  amountKop   Int           @map("amount_kop")
+  id           String        @id @default(cuid())
+  number       Int           @unique @default(autoincrement())
+  date         DateTime      @db.Date
+  type         OperationType
+  amountKop    Int           @map("amount_kop")
   /// Касса: куда пришло (INCOME) или откуда ушло (EXPENSE, TRANSFER, HANDOVER).
-  accountId   String        @map("account_id")
+  accountId    String        @map("account_id")
   /// Только для TRANSFER: касса-получатель.
-  toAccountId String?       @map("to_account_id")
-  categoryId  String?       @map("category_id")
-  assetId     String?       @map("asset_id")
-  dealId      String?       @map("deal_id")
-  comment     String?       @db.Text
-  createdBy   String        @map("created_by")
-  createdAt   DateTime      @default(now()) @map("created_at")
-  updatedAt   DateTime      @updatedAt @map("updated_at")
-  voidedAt    DateTime?     @map("voided_at")
-  voidedBy    String?       @map("voided_by")
+  toAccountId  String?       @map("to_account_id")
+  categoryId   String?       @map("category_id")
+  assetId      String?       @map("asset_id")
+  dealId       String?       @map("deal_id")
+  comment      String?       @db.Text
+  createdBy    String        @map("created_by")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  voidedAt     DateTime?     @map("voided_at")
+  voidedBy     String?       @map("voided_by")
   /// Перенесено из старой истории (УК.xlsx): не влияет на остатки касс, остатки задаются вручную.
-  isImported  Boolean       @default(false) @map("is_imported")
+  isImported   Boolean       @default(false) @map("is_imported")
   /// Откуда взято: «uk:<строка в УК.xlsx>»; уникально — повторный импорт не создаёт дублей.
-  sourceRef   String?       @unique @map("source_ref")
+  sourceRef    String?       @unique @map("source_ref")
   /// Требует проверки человеком (расхождение с 1С, нераспознанная касса и т.п.); в отчёты не попадает до решения.
-  needsReview Boolean       @default(false) @map("needs_review")
-  reviewNote  String?       @map("review_note")
-  account     CashAccount   @relation("OperationAccount", fields: [accountId], references: [id])
-  toAccount   CashAccount?  @relation("OperationToAccount", fields: [toAccountId], references: [id])
-  category    Category?     @relation(fields: [categoryId], references: [id])
-  asset       Asset?        @relation(fields: [assetId], references: [id])
-  deal        Deal?         @relation(fields: [dealId], references: [id])
+  needsReview  Boolean       @default(false) @map("needs_review")
+  reviewNote   String?       @map("review_note")
+  /// Расход сверх нормы согласован владельцем (страница «Закрытие месяца»).
+  approvedBy   String?       @map("approved_by")
+  approvedAt   DateTime?     @map("approved_at")
+  approvalNote String?       @map("approval_note") @db.Text
+  account      CashAccount   @relation("OperationAccount", fields: [accountId], references: [id])
+  toAccount    CashAccount?  @relation("OperationToAccount", fields: [toAccountId], references: [id])
+  category     Category?     @relation(fields: [categoryId], references: [id])
+  asset        Asset?        @relation(fields: [assetId], references: [id])
+  deal         Deal?         @relation(fields: [dealId], references: [id])
 
   @@index([date])
   @@index([accountId])
@@ -544,11 +548,11 @@ model AppSetting {
 
 /// Черновик операции в Telegram-боте, ждущий подтверждения кнопкой «Верно». Один на чат.
 model TelegramDraft {
-  id     String @id @default(cuid())
-  chatId BigInt @map("chat_id")
+  id        String   @id @default(cuid())
+  chatId    BigInt   @map("chat_id")
   /// "op" (карточка операции) | "bk" (карточка новой брони) — одна открытая на чат; "laundry" (расход поровну на брони);
   /// "rcdupe" (вопрос про похожую бронь RC, их может быть несколько сразу); "expense" — старый формат.
-  kind   String @default("expense")
+  kind      String   @default("expense")
   /// Готовые данные: для "expense" — OperationInput, для "rcdupe" — { rcId, dealId }.
   input     Json
   /// Короткое описание для карточки подтверждения.
@@ -700,7 +704,26 @@ model StaffQuestion {
   tgMessageId  Int?      @map("tg_message_id")
   /// Что сделали по ответу.
   resolution   String?   @db.Text
+  /// Вопрос по конкретной операции (например, расход сверх нормы).
+  operationId  String?   @map("operation_id")
 
   @@index([staffId, status])
+  @@index([operationId])
   @@map("staff_questions")
+}
+
+/// Журнал закрытия месяцев: close — месяц закрыт (снимок остатков и проверок), reopen — открыт обратно (с причиной).
+/// Сама граница — настройка accounting.closedThrough (последний день закрытого месяца); по ней триггер в базе запрещает менять операции.
+model MonthClosing {
+  id       String   @id @default(cuid())
+  /// YYYY-MM
+  month    String
+  action   String
+  at       DateTime @default(now())
+  by       String
+  note     String?  @db.Text
+  snapshot Json?
+
+  @@index([month])
+  @@map("month_closings")
 }

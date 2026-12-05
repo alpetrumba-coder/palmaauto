@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 
+import { closedMonthError } from "@/lib/month-close";
 import { parseMoneyToKop } from "@/lib/money";
 import { parseDateInput } from "@/lib/rental-dates";
 import { prisma } from "@/lib/prisma";
@@ -44,6 +45,8 @@ export async function buildOperationData(input: OperationInput, opts: { skipBind
   if (date.getTime() < Date.UTC(2024, 0, 1)) return { error: "Дата вне допустимого диапазона." };
   const future = futureDateError(date);
   if (future) return { error: future };
+  const closed = await closedMonthError(date);
+  if (closed) return { error: closed };
 
   const amountKop = parseMoneyToKop(input.amount);
   if (amountKop === null || amountKop <= 0) return { error: "Сумма — число больше нуля, например 3500 или 3500,50." };
