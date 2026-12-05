@@ -12,7 +12,7 @@ import { createLaundryOps, findLaundryTargets, splitEven } from "@/lib/laundry";
 import { findAccounts, matchCategory, parseAmount, parseDealNumbers } from "@/lib/telegram-parse";
 import { ensureCommissionPair } from "@/lib/deal-commission";
 import { CLEANING_CATEGORY, expenseNormKop, normLabel } from "@/lib/expense-norms";
-import { handleQuestionCallback, tryAnswerQuestion } from "@/lib/staff-questions";
+import { handleQuestionCallback, offerAsAnswer, tryAnswerQuestion } from "@/lib/staff-questions";
 import { buttonLabel, logTelegram } from "@/lib/telegram-log";
 import { continueRepair, handleRepairCallback, handleRepairPhoto, isRepairIntent, REPAIR_HELP, startRepair } from "@/lib/telegram-repair";
 import { buildDealData, type DealInput } from "@/lib/deal-build";
@@ -444,6 +444,8 @@ async function handleText(chatId: number, text: string, replyTo?: number) {
     await startOp(chatId, staff, "EXPENSE", trimmed);
     return;
   }
+  // не операция — возможно, это ответ на вопрос бота, написанный без кнопки «Ответить своими словами»
+  if (await offerAsAnswer(chatId, trimmed)) return;
   await sendMessage(chatId, `Не понял. ${HELP}`);
 }
 
@@ -841,7 +843,7 @@ async function handleCallback(cb: NonNullable<TgUpdate["callback_query"]>) {
   logTelegram({ chatId, direction: "in", kind: "button", text: `нажата кнопка «${buttonLabel(cb.message?.reply_markup, cb.data)}»`, questionId: parts[0] === "q" ? parts[2] : null });
   if (parts[0] === "q") {
     const [, action, id, value] = parts;
-    await handleQuestionCallback(chatId, messageId, cb.id, action, id, value);
+    await handleQuestionCallback(chatId, messageId, cb.id, action, id, value, cb.message?.text);
     return;
   }
   if (parts[0] === "tgrc") {

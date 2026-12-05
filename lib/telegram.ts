@@ -131,6 +131,6 @@ export type TgUpdate = {
   callback_query?: {
     id: string;
     data?: string;
-    message?: { message_id: number; chat: { id: number }; reply_markup?: { inline_keyboard?: { text: string; callback_data?: string }[][] } };
+    message?: { message_id: number; chat: { id: number }; text?: string; reply_markup?: { inline_keyboard?: { text: string; callback_data?: string }[][] } };
   };
 };
