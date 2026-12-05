@@ -36,6 +36,7 @@ export async function syncCarDeal(bookingId: string): Promise<{ dealId: string; 
   };
 
   const deal = await prisma.deal.findUnique({ where: { siteBookingId: b.id } });
+  if (deal?.status === "TEST") return null; // помечена тестовой в учёте — сайт её не меняет
   if (!deal) {
     const created = await prisma.deal.create({
       data: {

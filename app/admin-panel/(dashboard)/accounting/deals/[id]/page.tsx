@@ -114,7 +114,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
         </div>
       ) : null}
 
-      {!isTest && live.length === 0 && !deal.siteBookingId ? (
+      {!isTest && live.length === 0 ? (
         <form action={markDealTestAction.bind(null, deal.id)} style={{ margin: "-0.6rem 0 1rem", fontSize: "var(--text-sm)" }}>
           <button type="submit" style={{ cursor: "pointer", background: "none", border: 0, padding: 0, color: "var(--color-text-secondary)", textDecoration: "underline" }}>
             Пометить тестовой (останется в базе, но не будет учитываться нигде)

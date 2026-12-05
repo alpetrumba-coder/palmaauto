@@ -74,9 +74,11 @@ export async function setDealMonthlyAction(id: string, formData: FormData): Prom
 /** Пометить бронь тестовой: остаётся в базе, но нигде не учитывается. Только владелец; операции по брони должны быть аннулированы. */
 export async function markDealTestAction(id: string): Promise<void> {
   const me = await requireOwner();
-  const deal = await prisma.deal.findUnique({ where: { id }, select: { status: true, operations: { where: { voidedAt: null }, select: { id: true } } } });
+  const deal = await prisma.deal.findUnique({ where: { id }, select: { status: true, siteBookingId: true, operations: { where: { voidedAt: null }, select: { id: true } } } });
   if (!deal || deal.status === "TEST" || deal.operations.length) return;
   await prisma.deal.update({ where: { id }, data: { status: "TEST" } });
+  // бронь машины с сайта — тестовой помечается и сама бронь (не попадёт в отчёты сайта и синхронизацию)
+  if (deal.siteBookingId) await prisma.booking.update({ where: { id: deal.siteBookingId }, data: { isTest: true } }).catch(() => undefined);
   await prisma.dealChange.create({ data: { dealId: id, source: "system", text: `Помечена тестовой (${me.name}): остаётся в базе, в учёте не участвует` } });
   revalidate(id);
 }
