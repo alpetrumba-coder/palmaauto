@@ -18,7 +18,7 @@ export default async function EditDealPage({ params }: { params: Promise<{ id: s
   await requireAdminPanelSession();
   const { id } = await params;
   const deal = await prisma.deal.findUnique({ where: { id } });
-  if (!deal || deal.status === "CANCELLED") notFound();
+  if (!deal || deal.status !== "ACTIVE") notFound();
   // аренда из брони сайта правится в самой брони
   if (deal.siteBookingId) redirect(`/admin-panel/orders/${deal.siteBookingId}/edit`);
 

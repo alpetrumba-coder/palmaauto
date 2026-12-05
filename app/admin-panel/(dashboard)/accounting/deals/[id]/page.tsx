@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { setDealMonthlyAction } from "@/app/actions/deals";
+import { markDealTestAction, setDealMonthlyAction } from "@/app/actions/deals";
 import { DealCancelButton } from "@/components/admin/DealCancelButton";
 import { OperationRowActions } from "@/components/admin/OperationRowActions";
 import { COMMISSION_CATEGORY, OPERATION_TYPE_LABEL, REFUND_CATEGORY } from "@/lib/accounting";
@@ -62,7 +62,8 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   // комиссия, ещё не записанная парой операций, к нам не придёт — её не ждём
   const leftKop = deal.grossKop - paidKop - Math.max(0, deal.commissionKop - commissionOpsKop);
   const isCar = deal.asset.kind === "CAR";
-  const cancelled = deal.status === "CANCELLED";
+  const cancelled = deal.status !== "ACTIVE";
+  const isTest = deal.status === "TEST";
   const share = netKop > 0 ? expenseKop / netKop : 0;
   const target = targetExpenseShare(deal.startDate);
   const nights = inclusiveRentalDays(deal.startDate, deal.endDate);
@@ -87,7 +88,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
       </p>
       <h1 style={{ fontSize: "var(--text-2xl)", margin: 0 }}>
         {isCar ? "Аренда" : "Заезд"} №{deal.number} · {deal.asset.name}
-        {cancelled ? " · отменён" : ""}
+        {isTest ? " · тестовая (не учитывается)" : cancelled ? " · отменён" : ""}
       </h1>
       <p style={{ margin: "0.5rem 0 1rem" }}>
         {deal.guestName}
@@ -111,6 +112,14 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
             </>
           )}
         </div>
+      ) : null}
+
+      {!isTest && live.length === 0 && !deal.siteBookingId ? (
+        <form action={markDealTestAction.bind(null, deal.id)} style={{ margin: "-0.6rem 0 1rem", fontSize: "var(--text-sm)" }}>
+          <button type="submit" style={{ cursor: "pointer", background: "none", border: 0, padding: 0, color: "var(--color-text-secondary)", textDecoration: "underline" }}>
+            Пометить тестовой (останется в базе, но не будет учитываться нигде)
+          </button>
+        </form>
       ) : null}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(11rem, 1fr))", gap: "0.6rem", marginBottom: "1rem" }}>

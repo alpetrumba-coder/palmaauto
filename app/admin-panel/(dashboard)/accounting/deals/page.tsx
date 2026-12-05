@@ -44,7 +44,7 @@ export default async function DealsPage({ searchParams }: { searchParams: Promis
   const to = sp.to ? parseDateInput(sp.to) : null;
 
   const where: Prisma.DealWhereInput = {
-    ...(sp.status === "all" ? {} : sp.status === "cancelled" ? { status: "CANCELLED" } : { status: "ACTIVE" }),
+    ...(sp.status === "all" ? {} : sp.status === "cancelled" ? { status: "CANCELLED" } : sp.status === "test" ? { status: "TEST" } : { status: "ACTIVE" }),
     ...(sp.asset ? { assetId: sp.asset } : {}),
     ...(sp.kind === "APARTMENT" || sp.kind === "CAR" ? { asset: { kind: sp.kind } } : {}),
     ...(from || to ? { startDate: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
@@ -108,6 +108,7 @@ export default async function DealsPage({ searchParams }: { searchParams: Promis
           <select name="status" defaultValue={sp.status ?? ""} style={field}>
             <option value="">действующие</option>
             <option value="cancelled">отменённые</option>
+            <option value="test">тестовые</option>
             <option value="all">все</option>
           </select>
         </label>
@@ -131,13 +132,13 @@ export default async function DealsPage({ searchParams }: { searchParams: Promis
               {deals.map((d) => {
                 const t = totals.get(d.id) ?? { paidKop: 0, expenseKop: 0, commissionOpsKop: 0 };
                 const left = dealLeftKop(d, t);
-                const cancelled = d.status === "CANCELLED";
+                const cancelled = d.status !== "ACTIVE";
                 const ghost = !cancelled && !!d.rcMissingSince; // пропала из RealtyCalendar — пунктир, не учитывается
                 return (
                   <tr key={d.id} style={{ opacity: cancelled || ghost ? 0.5 : 1 }}>
                     <td style={cell}>
                       <Link href={`/admin-panel/accounting/deals/${d.id}`} style={{ fontWeight: 600 }}>№{d.number}</Link>
-                      {cancelled ? <div style={{ fontSize: "var(--text-xs)" }}>отменён</div> : null}
+                      {cancelled ? <div style={{ fontSize: "var(--text-xs)" }}>{d.status === "TEST" ? "тестовая · не учитывается" : "отменён"}</div> : null}
                       {ghost ? <div style={{ fontSize: "var(--text-xs)", color: "var(--color-danger, #b00020)" }}>нет в RC · не учитывается</div> : null}
                     </td>
                     <td style={cell}>{d.asset.name}</td>

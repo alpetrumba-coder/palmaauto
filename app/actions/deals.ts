@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { buildDealData, type DealInput } from "@/lib/deal-build";
 import { formatKop, parseMoneyToKop } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
-import { requireAdminPanelSession } from "@/lib/require-admin-panel";
+import { requireAdminPanelSession, requireOwner } from "@/lib/require-admin-panel";
 
 export type { DealInput };
 export type DealResult = { ok: true; id: string } | { ok: false; error: string };
@@ -34,7 +34,7 @@ export async function updateDealAction(id: string, input: DealInput): Promise<De
   await requireAdminPanelSession();
   const existing = await prisma.deal.findUnique({ where: { id } });
   if (!existing) return { ok: false, error: "Заезд/аренда не найдены." };
-  if (existing.status === "CANCELLED") return { ok: false, error: "Отменённый нельзя изменить." };
+  if (existing.status !== "ACTIVE") return { ok: false, error: existing.status === "TEST" ? "Тестовую бронь нельзя изменить." : "Отменённый нельзя изменить." };
   if (existing.siteBookingId) return { ok: false, error: SITE_BOOKING_ERROR };
   const res = await buildDealData(input, id);
   if ("error" in res) return { ok: false, error: res.error };
@@ -48,7 +48,7 @@ export async function cancelDealAction(id: string): Promise<DealResult> {
   await requireAdminPanelSession();
   const existing = await prisma.deal.findUnique({ where: { id } });
   if (!existing) return { ok: false, error: "Заезд/аренда не найдены." };
-  if (existing.status === "CANCELLED") return { ok: false, error: "Уже отменён." };
+  if (existing.status !== "ACTIVE") return { ok: false, error: existing.status === "TEST" ? "Это тестовая бронь." : "Уже отменён." };
   if (existing.siteBookingId) return { ok: false, error: SITE_BOOKING_ERROR };
   await prisma.deal.update({ where: { id }, data: { status: "CANCELLED" } });
   revalidate(id);
@@ -69,4 +69,14 @@ export async function setDealMonthlyAction(id: string, formData: FormData): Prom
   });
   revalidate(id);
   revalidatePath("/admin-panel/accounting/expected");
+}
+
+/** Пометить бронь тестовой: остаётся в базе, но нигде не учитывается. Только владелец; операции по брони должны быть аннулированы. */
+export async function markDealTestAction(id: string): Promise<void> {
+  const me = await requireOwner();
+  const deal = await prisma.deal.findUnique({ where: { id }, select: { status: true, operations: { where: { voidedAt: null }, select: { id: true } } } });
+  if (!deal || deal.status === "TEST" || deal.operations.length) return;
+  await prisma.deal.update({ where: { id }, data: { status: "TEST" } });
+  await prisma.dealChange.create({ data: { dealId: id, source: "system", text: `Помечена тестовой (${me.name}): остаётся в базе, в учёте не участвует` } });
+  revalidate(id);
 }
