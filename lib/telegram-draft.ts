@@ -33,7 +33,11 @@ const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е").replace(/\s+/g,
 
 /** Слово-намерение в начале фразы. null — не начало новой операции (возможно, ответ на вопрос карточки). */
 export function detectIntent(text: string): OpType | null {
-  const first = norm(text).split(" ")[0] ?? "";
+  // «внеси / запиши / добавь …» — просьба записать, смысл в следующем слове
+  const words = norm(text).split(" ").filter(Boolean);
+  while (words.length > 1 && /^(внеси|внести|запиши|записать|запишите|добавь|добавить|пожалуйста)$/.test(words[0])) words.shift();
+  const first = words[0] ?? "";
+  if (/^(предоплат|доплат|залог|депозит)/.test(first)) return "INCOME";
   if (/^(расход|потратил|потратила|заплатил|заплатила|оплатил|оплатила|купил|купила)/.test(first)) return "EXPENSE";
   if (/^(оплата|приход|получил|получила|пришл|поступ)/.test(first)) return "INCOME";
   // «перевод» сюда не входит: «перевод 5000 бронь 52» чаще значит оплату от гостя
@@ -41,7 +45,11 @@ export function detectIntent(text: string): OpType | null {
   return null;
 }
 
-export const dropIntentWord = (text: string) => text.trim().replace(/^\S+\s*/, "");
+export const dropIntentWord = (text: string) =>
+  text
+    .trim()
+    .replace(/^((внеси|внести|запиши|записать|запишите|добавь|добавить|пожалуйста)[\s,]+)+/i, "")
+    .replace(/^\S+\s*/, "");
 
 /** Все числа фразы (пробелы внутри числа допускаются: «15 000»). */
 function numbers(text: string): string[] {
