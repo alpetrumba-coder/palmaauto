@@ -26,6 +26,9 @@ const LAST_RUN_KEY = "rc.payouts.lastRun";
 
 
 const toKop = (s: string) => Math.round(Number(s.replace(",", ".")) * 100);
+const BANK_FEE_CATEGORY = "Банковская комиссия";
+/** Комиссия платёжной системы RC за перевод на СБП, коп.: 3,5% + 40 ₽. */
+export const rcPayoutFeeKop = (kop: number) => Math.round(kop * 0.035) + 4000;
 const dmy = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
 
 /** Перевод состоялся: сумма из заголовка «Оплата 4000.0 руб. …». */
@@ -105,8 +108,31 @@ export async function syncRcPayouts(token?: string): Promise<PayoutRunResult> {
     const op = await prisma.operation.create({ data: { ...built.data, sourceRef: ref, createdBy: RC_PAYOUT_CREATED_BY } });
     await ensureCommissionPair(op.id).catch((e) => console.error("[rc-payouts] commission", e instanceof Error ? e.message : e));
     res.recorded.push(op.number);
+    // комиссия платёжной системы RC за перевод: 3,5% + 40 ₽ (по выпискам Т-Банка: 13.11 3 200 → 3 048, 03.12 4 000 → 3 820)
+    const feeKop = rcPayoutFeeKop(p.kop);
+    const feeCat = await prisma.category.findFirst({ where: { name: BANK_FEE_CATEGORY }, select: { id: true } });
+    let feeNo: number | null = null;
+    if (feeCat && feeKop > 0) {
+      const fee = await prisma.operation.create({
+        data: {
+          date: op.date,
+          type: "EXPENSE",
+          amountKop: feeKop,
+          accountId: account.id,
+          categoryId: feeCat.id,
+          dealId: deal.id,
+          assetId: op.assetId,
+          sourceRef: `rc:payout-fee:${m.id}`,
+          createdBy: RC_PAYOUT_CREATED_BY,
+          comment: `Комиссия платёжной системы RealtyCalendar за перевод предоплаты ${formatKop(p.kop)} на СБП (3,5% + 40 ₽) — к операции №${op.number}`,
+        },
+      });
+      feeNo = fee.number;
+    }
     notes.push(
-      `💳 RealtyCalendar перевёл на Карту Х (СБП) ${formatKop(p.kop)} — предоплата по брони №${deal.number} (${deal.asset.name}, ${deal.guestName}, ${dmy(deal.startDate.toISOString())}–${dmy(deal.endDate.toISOString())}), ${dmy(p.date)}.\nЗаписал приходом, операция №${op.number}. Повторно вносить не нужно.`,
+      `💳 RealtyCalendar перевёл на Карту Х (СБП) предоплату по брони №${deal.number} (${deal.asset.name}, ${deal.guestName}, ${dmy(deal.startDate.toISOString())}–${dmy(deal.endDate.toISOString())}), ${dmy(p.date)}:\n` +
+        `оплата гостя ${formatKop(p.kop)}, комиссия платёжной системы ${formatKop(feeKop)}, на карту ${formatKop(p.kop - feeKop)}.\n` +
+        `Записал: приход №${op.number}${feeNo ? `, комиссия №${feeNo}` : ""}. Повторно вносить не нужно. Если на карту пришло другое — напишите владельцу.`,
     );
   }
 
