@@ -157,3 +157,23 @@ export async function rcCheck(): Promise<RcDiagnostics> {
 }
 
 export { RcError };
+
+/** Оповещение RealtyCalendar (колокольчик): новые брони, предоплаты через «Корзину»/модуль, переводы на СБП. */
+export type RcMessage = { id: number; title: string; content: string; created_at: string; event: { id: number } | null };
+
+/** Оповещения RC от новых к старым, пока не дойдём до даты since (YYYY-MM-DD) или до maxPages страниц по 10. */
+export async function rcFetchMessages(since: string, token?: string, maxPages = 30): Promise<RcMessage[]> {
+  const tok = token ?? (await rcLogin());
+  const out: RcMessage[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const res = await http(`${BASE()}/v2/messages?page=${page}`, { headers: { Accept: "application/json", "X-User-Token": tok, "X-Locale": "ru" } });
+    if (res.status === 401) throw new RcError("чтение", "RealtyCalendar отклонил токен (401).");
+    const j = res.json as { messages?: RcMessage[]; pagination?: { total_pages?: number } } | null;
+    if (res.status !== 200 || !Array.isArray(j?.messages)) throw new RcError("чтение", `Неожиданный ответ оповещений: HTTP ${res.status}${res.json ? ` (${keysOf(res.json)})` : ""}.`);
+    out.push(...j.messages);
+    const last = j.messages.at(-1);
+    if (!last || last.created_at.slice(0, 10) < since || page >= (j.pagination?.total_pages ?? page)) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return out.filter((m) => m.created_at.slice(0, 10) >= since);
+}

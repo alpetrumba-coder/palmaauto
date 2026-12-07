@@ -1,6 +1,7 @@
 import { syncCarDeals } from "@/lib/car-deals";
 import { rcConfigured } from "@/lib/rc-client";
 import { sendPaymentRemindersIfDue } from "@/lib/payment-reminders";
+import { syncRcPayoutsIfDue } from "@/lib/rc-payouts";
 import { runRcSync } from "@/lib/rc-sync";
 import { prisma } from "@/lib/prisma";
 
@@ -36,6 +37,8 @@ async function tick() {
     if (!(await rcConfigured())) return;
     const last = await prisma.rcSyncRun.findFirst({ where: { trigger: "cron" }, orderBy: { startedAt: "desc" }, select: { startedAt: true, status: true } });
     if (isDue(new Date(), last)) await runRcSync("cron", null);
+    // переводы предоплат RealtyCalendar на СБП (Карта Х) — приход записывается сам, Татьяне сообщение
+    await syncRcPayoutsIfDue().catch((e) => console.error("[rc-payouts]", e instanceof Error ? e.message : e));
   } catch (e) {
     console.error("[rc-scheduler]", e instanceof Error ? e.message : e);
   } finally {

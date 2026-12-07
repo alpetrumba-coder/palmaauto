@@ -13,6 +13,7 @@
 import { dealLeftKop, getAccountingStartDate, getDealTotals } from "@/lib/accounting";
 import { buildSchedule, isDepositComment, isLongStay, periodLabel } from "@/lib/deal-schedule";
 import { prisma } from "@/lib/prisma";
+import { getPendingPayouts } from "@/lib/rc-pending";
 
 /** Источник брони в RC из комментария «Из RealtyCalendar №… (Корзина)». */
 export const rcSourceOf = (comment: string | null): string | null => comment?.match(/Из RealtyCalendar №\d+ \(([^)]+)\)/)?.[1] ?? null;
@@ -44,7 +45,7 @@ export async function getExpectedReceipts(today: Date): Promise<ExpectedReceipt[
       endDate: { gte: new Date(today.getTime() - 30 * DAY) },
     },
     select: {
-      id: true, number: true, guestName: true, startDate: true, grossKop: true, commissionKop: true, rcPaidKop: true, comment: true, monthlyKop: true, endDate: true,
+      id: true, number: true, guestName: true, startDate: true, rcBookingId: true, grossKop: true, commissionKop: true, rcPaidKop: true, comment: true, monthlyKop: true, endDate: true,
       asset: { select: { name: true, kind: true } }, channel: { select: { name: true } },
     },
     orderBy: { startDate: "asc" },
@@ -71,6 +72,13 @@ export async function getExpectedReceipts(today: Date): Promise<ExpectedReceipt[
     });
   };
 
+  // переводы предоплат, о которых RealtyCalendar уже сообщил: точная дата и сумма (lib/rc-payouts.ts)
+  const pendingByRc = new Map<number, { date: string; kop: number }>();
+  for (const p of await getPendingPayouts()) {
+    const cur = pendingByRc.get(p.rcId);
+    pendingByRc.set(p.rcId, { date: cur && cur.date < p.date ? cur.date : p.date, kop: (cur?.kop ?? 0) + p.kop });
+  }
+
   const out: ExpectedReceipt[] = [];
   for (const d of deals) {
     const long = isLongStay(d.startDate, d.endDate);
@@ -85,8 +93,13 @@ export async function getExpectedReceipts(today: Date): Promise<ExpectedReceipt[
     const base = { dealId: d.id, number: d.number, assetName: d.asset.name, guestName: d.guestName, date: d.startDate.toISOString().slice(0, 10) };
 
     const beforeStart = !!startDay && d.startDate < startDay; // заехали до начала учёта: предоплата уже в остатках
+    const rcPending = d.rcBookingId ? pendingByRc.get(d.rcBookingId) : undefined;
     if (beforeStart) {
       // ничего не ждём от площадки — только помесячные платежи ниже
+    } else if (rcPending) {
+      const viaPlatform = Math.min(rcPending.kop, left);
+      out.push({ ...base, date: rcPending.date, amountKop: viaPlatform, how: "platform", note: `предоплата через RealtyCalendar → Карта Х (СБП) ${rcPending.date.slice(8, 10)}.${rcPending.date.slice(5, 7)}, запишется сама` });
+      left -= viaPlatform;
     } else if ((src === "корзина" || src.includes("модуль")) && rcPaid > 0) {
       const viaPlatform = Math.min(rcPaid, left);
       out.push({ ...base, amountKop: viaPlatform, how: "platform", note: `предоплата через ${src === "корзина" ? "Авито" : "сайт"} → Карта Х в день заезда` });
