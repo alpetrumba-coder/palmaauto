@@ -32,3 +32,6 @@ payments/учетные  данные.txt
 
 # Пароли для разработчика — никогда не в репозиторий
 SECRETS-HANDOFF/
+
+# очередь работы в общей папке (scripts/work-lock.cjs)
+.work-lock.json
