@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
-import { setDocDestinationAction, setLineEstimateAction } from "@/app/actions/repair";
+import { setDocDestinationAction, setLineEstimateAction, voidRepairDocAction } from "@/app/actions/repair";
 
 export type EstimateOption = { id: string; label: string; group: string };
 
@@ -43,6 +43,34 @@ export function LineEstimateSelect({ lineId, value, options }: { lineId: string;
         ))}
       </select>
       {err ? <span style={{ color: "#c0392b", marginLeft: "0.5rem" }}>{err}</span> : null}
+    </span>
+  );
+}
+
+/** Аннулировать накладную (пропадает из списка, операция журнала тоже аннулируется). */
+export function VoidDocButton({ docId, label }: { docId: string; label: string }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <span>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => {
+          if (!confirm(`Аннулировать ${label}? Строка журнала тоже аннулируется.`)) return;
+          setErr(null);
+          start(async () => {
+            const r = await voidRepairDocAction(docId);
+            if (!r.ok) setErr(r.error);
+            router.refresh();
+          });
+        }}
+        style={{ padding: "0.2rem 0.7rem", borderRadius: "999px", border: "1px solid #c0392b", background: "transparent", color: "#c0392b", cursor: "pointer" }}
+      >
+        {pending ? "…" : "Аннулировать"}
+      </button>
+      {err ? <span style={{ color: "#c0392b", marginLeft: "0.4rem" }}>{err}</span> : null}
     </span>
   );
 }

@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { DEST_LABEL, ensureRepairSeed, KIND_LABEL, loadEstimate, REPAIR_PROJECT } from "@/lib/repair";
 
 import { RepairNav } from "../RepairNav";
-import { DestinationButtons, LineEstimateSelect, type EstimateOption } from "./RepairControls";
+import { DestinationButtons, LineEstimateSelect, VoidDocButton, type EstimateOption } from "./RepairControls";
 
 export const metadata: Metadata = {
   title: "Накладные — ремонт Акиртава",
@@ -84,11 +84,10 @@ export default async function RepairDocsPage({ searchParams }: { searchParams: P
                 <div style={{ fontSize: "var(--text-sm)" }}>{DEST_LABEL[d.destination] ?? d.destination}</div>
               </div>
             </div>
-            {d.source === "unf" && d.kind !== "return" ? (
-              <div style={{ margin: "0.4rem 0" }}>
-                <DestinationButtons docId={d.id} current={d.destination} />
-              </div>
-            ) : null}
+            <div style={{ margin: "0.4rem 0", display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+              {d.source === "unf" && d.kind !== "return" ? <DestinationButtons docId={d.id} current={d.destination} /> : null}
+              <VoidDocButton docId={d.id} label={`${KIND_LABEL[d.kind] ?? d.kind}${d.number ? ` № ${d.number}` : ""}`} />
+            </div>
             {d.files.length ? (
               <div style={{ margin: "0.4rem 0", display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
                 {d.files.map((f) => (

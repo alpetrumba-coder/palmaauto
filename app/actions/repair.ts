@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { prisma } from "@/lib/prisma";
-import { setDocDestination } from "@/lib/repair";
+import { setDocDestination, voidRepairDoc } from "@/lib/repair";
 import { requireAdminPanelSession } from "@/lib/require-admin-panel";
 
 export type RepairResult = { ok: true } | { ok: false; error: string };
@@ -35,6 +35,18 @@ export async function setDocDestinationAction(docId: string, destination: "akirt
   await requireAdminPanelSession();
   try {
     await setDocDestination(docId, destination);
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+  revalidate();
+  return { ok: true };
+}
+
+/** Аннулировать накладную и строку журнала. */
+export async function voidRepairDocAction(docId: string): Promise<RepairResult> {
+  const me = await requireAdminPanelSession();
+  try {
+    await voidRepairDoc(docId, me.name);
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }

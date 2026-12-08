@@ -10,6 +10,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { formatKop } from "@/lib/money";
+import { closedMonthError } from "@/lib/month-close";
 import { prisma } from "@/lib/prisma";
 import smetaJson from "@/lib/remont-akirtava-smeta.json";
 import { sendMessage } from "@/lib/telegram";
@@ -300,6 +301,50 @@ export async function setDocDestination(docId: string, destination: "akirtava" |
       });
     }
   });
+}
+
+/** Аннулировать накладную и связанную строку журнала (не удаляем — как у операций). */
+export async function voidRepairDoc(docId: string, by: string): Promise<void> {
+  const doc = await prisma.repairDoc.findUnique({ where: { id: docId } });
+  if (!doc) throw new Error("Накладная не найдена.");
+  if (doc.voidedAt) throw new Error("Накладная уже аннулирована.");
+  if (doc.operationId) {
+    const op = await prisma.operation.findUnique({ where: { id: doc.operationId }, select: { date: true, voidedAt: true } });
+    if (op && !op.voidedAt) {
+      const closed = await closedMonthError(op.date);
+      if (closed) throw new Error(closed);
+    }
+  }
+  const at = new Date();
+  await prisma.$transaction(async (tx) => {
+    await tx.repairDoc.update({ where: { id: docId }, data: { voidedAt: at } });
+    if (doc.operationId) {
+      await tx.operation.updateMany({ where: { id: doc.operationId, voidedAt: null }, data: { voidedAt: at, voidedBy: by } });
+    }
+  });
+}
+
+/** Аннулировать накладные по номерам УНФ (например НФНФ-074524). */
+export async function voidRepairDocsByNumbers(numbers: string[], by: string): Promise<{ number: string; ok: boolean; detail: string }[]> {
+  const out: { number: string; ok: boolean; detail: string }[] = [];
+  for (const number of numbers) {
+    const docs = await prisma.repairDoc.findMany({ where: { number, voidedAt: null }, select: { id: true, date: true, totalKop: true } });
+    if (!docs.length) {
+      out.push({ number, ok: false, detail: "не найдена или уже аннулирована" });
+      continue;
+    }
+    try {
+      for (const d of docs) await voidRepairDoc(d.id, by);
+      out.push({
+        number,
+        ok: true,
+        detail: docs.map((d) => `${d.date.toISOString().slice(0, 10)} · ${formatKop(d.totalKop)}`).join("; "),
+      });
+    } catch (e) {
+      out.push({ number, ok: false, detail: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return out;
 }
 
 // ----------------------------------------------------------------------------- уведомления
