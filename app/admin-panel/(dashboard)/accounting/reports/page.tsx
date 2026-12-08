@@ -169,6 +169,39 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           </table>
         </div>
       )}
+
+      {(table.extra ?? []).map((ex, xi) => (
+        <div key={xi} style={{ marginTop: "1.75rem" }}>
+          <h2 style={{ fontSize: "var(--text-lg)", margin: "0 0 0.5rem" }}>{ex.title}</h2>
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ borderCollapse: "collapse", fontSize: "var(--text-sm)", minWidth: "100%" }}>
+              <thead>
+                <tr style={{ background: "var(--color-surface)", textAlign: "left" }}>
+                  {ex.headers.map((h, i) => (
+                    <th key={i} style={{ ...cell, fontWeight: 600, textAlign: i < 6 ? "left" : "right", whiteSpace: "normal" }}>
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {ex.rows.map((r, ri) => {
+                  const strong = (ex.bold ?? []).includes(ri);
+                  return (
+                    <tr key={ri} style={{ fontWeight: strong ? 700 : 400, background: strong ? "var(--color-surface)" : undefined }}>
+                      {r.map((c, ci) => (
+                        <td key={ci} style={{ ...cell, textAlign: ci < 6 ? "left" : "right", whiteSpace: ci === 1 || ci === 2 ? "normal" : "nowrap" }}>
+                          {cellText(c)}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
     </>
   );
 }

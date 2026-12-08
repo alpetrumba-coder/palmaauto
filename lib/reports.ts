@@ -22,6 +22,8 @@ export type ReportTable = {
   bold: number[];
   /** Сколько операций «проверить» не вошло в отчёт за период. */
   excludedReview: number;
+  /** Доп. таблицы (например разбивка премий по броням). */
+  extra?: { title: string; headers: string[]; rows: Cell[][]; bold?: number[] }[];
 };
 
 export type ReportKind = "objects" | "months" | "owners" | "cash" | "bonus";
@@ -362,13 +364,27 @@ const DIRECT_CHANNEL = "Прямые бронирования";
  * Татьяна: 5% от брутто квартир и машин. Отменённые брони не считаются.
  * «Выплачено» — реальные расходы по статьям комиссий за месяц: без импорта и без записей «ТЕСТ …».
  */
+/** С какого числа ночей бронь долгосрочная (как в графике оплат по месяцам). */
+const LONG_STAY_NIGHTS = 28;
+
 export async function buildBonus(p: Period): Promise<ReportTable> {
-  const [cats, deals, extra, paidRows, excludedReview] = await Promise.all([
+  const [cats, deals, extra, paidRows, excludedReview, longPaid] = await Promise.all([
     prisma.category.findMany({ select: { id: true, name: true } }),
     prisma.deal.findMany({
       // бронь, у которой хоть одна ночь в периоде (комиссия — по прожитым ночам месяца, решение 08.12.2026)
       where: { status: "ACTIVE", rcMissingSince: null, startDate: { lte: p.to }, endDate: { gt: p.from } },
-      select: { startDate: true, endDate: true, grossKop: true, commissionKop: true, asset: { select: { kind: true } }, channel: { select: { name: true } } },
+      select: {
+        id: true,
+        number: true,
+        guestName: true,
+        startDate: true,
+        endDate: true,
+        grossKop: true,
+        commissionKop: true,
+        asset: { select: { kind: true, name: true } },
+        channel: { select: { name: true } },
+      },
+      orderBy: [{ endDate: "asc" }, { number: "asc" }],
     }),
     // доп. доходы: месяц — по выезду брони, если операция к ней привязана, иначе по дате операции (без теста/импорта)
     prisma.$queryRaw<{ m: string; s: bigint }[]>(Prisma.sql`
@@ -391,6 +407,16 @@ export async function buildBonus(p: Period): Promise<ReportTable> {
     prisma.operation.count({
       where: { voidedAt: null, needsReview: true, type: { in: ["INCOME", "EXPENSE"] }, date: { gte: p.from, lte: p.to } },
     }),
+    // долгосрочные брони (от 28 ночей): комиссия — с денег, фактически полученных в месяце (решение 08.12.2026);
+    // депозит / аванс за последний месяц — не в месяц получения; тест и импорт не считаются
+    prisma.$queryRaw<{ deal_id: string; m: string; s: bigint }[]>(Prisma.sql`
+      SELECT o.deal_id, to_char(o.date, 'YYYY-MM') m, SUM(o.amount_kop)::bigint s
+      FROM operations o JOIN deals d ON d.id = o.deal_id
+      WHERE o.voided_at IS NULL AND NOT o.needs_review AND NOT o.is_imported AND o.type = 'INCOME'
+        AND (o.comment IS NULL OR (o.comment NOT ILIKE 'ТЕСТ%' AND o.comment NOT ILIKE '%депозит%' AND o.comment NOT ILIKE '%аванс за последн%'))
+        AND d.end_date - d.start_date >= ${LONG_STAY_NIGHTS}
+        AND o.date >= CAST(${p.fromStr} AS date) AND o.date <= CAST(${p.toStr} AS date)
+      GROUP BY 1, 2`),
   ]);
   const id = (n: string) => cats.find((c) => c.name === n)?.id;
   const paidEd = id("Комиссионные Ева и Дима");
@@ -411,10 +437,18 @@ export async function buildBonus(p: Period): Promise<ReportTable> {
     "Татьяна: выплачено",
   ];
   const rows: Cell[][] = [];
+  const detailRows: Cell[][] = [];
   const t = new Array(10).fill(0) as number[];
+  let tEd = 0;
+  let tTat = 0;
+  let tNet = 0;
+  let tGross = 0;
   for (const mo of monthsBetween(p.from, p.to)) {
     // доля брони в месяце = ночи (сутки аренды) в этом месяце / все ночи брони; суммы брони берутся этой долей
-    const share = (d: (typeof deals)[number]) => nightsShare(d.startDate, d.endDate, mo);
+    // долгосрочная — доля = полученное в месяце / сумма брони (то есть база = полученные деньги)
+    const isLong = (d: (typeof deals)[number]) => Math.round((d.endDate.getTime() - d.startDate.getTime()) / 86_400_000) >= LONG_STAY_NIGHTS;
+    const share = (d: (typeof deals)[number]) =>
+      isLong(d) ? (d.grossKop > 0 ? Number(longPaid.find((r) => r.deal_id === d.id && r.m === mo)?.s ?? 0) / d.grossKop : 0) : nightsShare(d.startDate, d.endDate, mo);
     const dm = deals.filter((d) => share(d) > 0);
     const part = (d: (typeof dm)[number], kop: number) => kop * share(d);
     const net = (d: (typeof dm)[number]) => part(d, d.grossKop - d.commissionKop);
@@ -434,13 +468,55 @@ export async function buildBonus(p: Period): Promise<ReportTable> {
     const vals = [dm.length, aptNet, directNet, carNet, extraKop, gross, ed, pe, tat, pt];
     vals.forEach((x, i) => (t[i] += x));
     rows.push([mo, String(dm.length), ...vals.slice(1).map((kop) => ({ kop }))]);
+
+    for (const d of dm) {
+      const sh = share(d);
+      const n = Math.round(net(d));
+      const g = Math.round(part(d, d.grossKop));
+      const direct = d.asset.kind === "APARTMENT" && isDirect(d);
+      const edDeal =
+        d.asset.kind === "APARTMENT"
+          ? pct(n, BONUS_PCT.evaDimaApt) + (direct ? pct(n, BONUS_PCT.evaDimaDirectExtra) : 0)
+          : d.asset.kind === "CAR"
+            ? pct(n, BONUS_PCT.evaDimaCar)
+            : 0;
+      const tatDeal = pct(g, BONUS_PCT.tatyana);
+      tEd += edDeal;
+      tTat += tatDeal;
+      tNet += n;
+      tGross += g;
+      const nights = Math.round((d.endDate.getTime() - d.startDate.getTime()) / 86_400_000);
+      const kind = d.asset.kind === "CAR" ? "авто" : isLong(d) ? "долгоср." : "кв.";
+      const ch = d.channel?.name ?? "—";
+      detailRows.push([
+        mo,
+        `№${d.number} ${d.guestName}`,
+        `${d.asset.name} (${kind})`,
+        ch + (direct ? " · прямая" : ""),
+        `${d.startDate.toISOString().slice(0, 10)}…${d.endDate.toISOString().slice(0, 10)}`,
+        isLong(d) ? "по оплатам" : `${Math.round(sh * nights)}/${nights || 1}`,
+        { kop: n },
+        { kop: g },
+        { kop: edDeal },
+        { kop: tatDeal },
+      ]);
+    }
+    if (extraKop) {
+      const edExtra = pct(extraKop, BONUS_PCT.evaDimaExtra);
+      tEd += edExtra;
+      tGross += extraKop;
+      detailRows.push([mo, "Доп. доходы (трансфер и т.п.)", "—", "—", "—", "—", { kop: 0 }, { kop: extraKop }, { kop: edExtra }, { kop: 0 }]);
+    }
   }
   rows.push(["Итого", String(t[0]), ...t.slice(1).map((kop) => ({ kop }))]);
+  if (detailRows.length) {
+    detailRows.push(["Итого", "", "", "", "", "", { kop: tNet }, { kop: tGross }, { kop: tEd }, { kop: tTat }]);
+  }
   return {
     title: `${REPORT_TITLES.bonus} · ${p.label}`,
     notes: [
       `Ставки — вкладка «Договорённости». Ева и Дима: квартиры ${BONUS_PCT.evaDimaApt}% от нетто (прямая бронь +${BONUS_PCT.evaDimaDirectExtra}%, всего ${BONUS_PCT.evaDimaApt + BONUS_PCT.evaDimaDirectExtra}%), машины ${BONUS_PCT.evaDimaCar}% от нетто, доп. доходы (трансфер) ${BONUS_PCT.evaDimaExtra}%. Татьяна: ${BONUS_PCT.tatyana}% от брутто.`,
-      "Комиссия — по фактически прожитому (решение 08.12.2026): бронь, которая переходит через границу месяца, делится по ночам (машины — по суткам аренды), в месяц идёт только доля его ночей. «Броней» — сколько броней прожито в месяце хотя бы одну ночь. Нетто = сумма брони − комиссия площадки. Отменённые и тестовые брони не считаются. Выплачивается после закрытия месяца.",
+      "Комиссия — по фактически прожитому (решение 08.12.2026): бронь, которая переходит через границу месяца, делится по ночам (машины — по суткам аренды), в месяц идёт только доля его ночей. Долгосрочные (от 28 ночей) — с денег, фактически полученных в месяце (депозит/аванс за последний месяц не считается). Тренировочные записи «ТЕСТ…» не учитываются. «Броней» — сколько броней прожито в месяце хотя бы одну ночь. Нетто = сумма брони − комиссия площадки. Отменённые и тестовые брони не считаются. Выплачивается после закрытия месяца.",
       "«Выплачено» — расходы по статьям «Комиссионные Ева и Дима» и «Комиссионные Татьяны» в этом месяце; импорт и записи «ТЕСТ …» не считаются.",
       "Брони заводятся в системе с 01.11.2026 — за более ранние месяцы начисление неполное.",
       ...reviewNote(excludedReview),
@@ -449,6 +525,16 @@ export async function buildBonus(p: Period): Promise<ReportTable> {
     rows,
     bold: [rows.length - 1],
     excludedReview,
+    extra: detailRows.length
+      ? [
+          {
+            title: "Разбивка по броням",
+            headers: ["Месяц", "Бронь", "Объект", "Канал", "Даты", "Доля в месяце", "Нетто в месяце", "Брутто в месяце", "Ева и Дима", "Татьяна"],
+            rows: detailRows,
+            bold: [detailRows.length - 1],
+          },
+        ]
+      : undefined,
   };
 }
 
@@ -507,7 +593,23 @@ export async function formatBonusForBot(p?: Period): Promise<string> {
       "",
     );
   }
-  lines.push("Месяц — по дате выезда. Тест и импорт в «выплачено» не входят.");
+  const detail = table.extra?.[0];
+  if (detail?.rows.length) {
+    lines.push("По броням:", "");
+    for (const r of detail.rows) {
+      if (cellText(r[0]) === "Итого") {
+        lines.push(`Итого: Ева и Дима ${cellText(r[8])}, Татьяна ${cellText(r[9])}`);
+        continue;
+      }
+      lines.push(
+        `${cellText(r[1])} · ${cellText(r[2])} · ${cellText(r[3])}`,
+        `  ${cellText(r[4])} · доля ${cellText(r[5])} · нетто ${cellText(r[6])} · брутто ${cellText(r[7])}`,
+        `  Ева+Дима ${cellText(r[8])} · Татьяна ${cellText(r[9])}`,
+        "",
+      );
+    }
+  }
+  lines.push("По прожитым ночам месяца. Тест и импорт в «выплачено» не входят.");
   return lines.filter((l, i, a) => !(l === "" && a[i - 1] === "")).join("\n").trim();
 }
 
@@ -515,6 +617,8 @@ export async function formatBonusForBot(p?: Period): Promise<string> {
 export function toCsv(t: ReportTable): string {
   const esc = (s: string) => (/[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const num = (c: Cell) => (typeof c === "string" ? c : "kop" in c ? (c.kop / 100).toFixed(2).replace(".", ",") : c.pct === null ? "" : c.pct.toFixed(1).replace(".", ","));
-  const lines = [[t.title], ...t.notes.map((n) => [n]), [], t.headers, ...t.rows.map((r) => r.map(num))];
+  const block = (title: string, headers: string[], rows: Cell[][]) => [[title], [], headers, ...rows.map((r) => r.map(num)), []];
+  const lines = [[t.title], ...t.notes.map((n) => [n]), [], t.headers, ...t.rows.map((r) => r.map(num)), []];
+  for (const x of t.extra ?? []) lines.push(...block(x.title, x.headers, x.rows));
   return "﻿" + lines.map((l) => l.map(esc).join(";")).join("\r\n") + "\r\n";
 }
