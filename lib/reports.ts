@@ -78,6 +78,18 @@ function monthsBetween(from: Date, to: Date): string[] {
   return out;
 }
 
+/** Доля брони (заезд startDate, выезд endDate), прожитая в месяце "YYYY-MM": ночи в месяце / все ночи. Бронь меньше суток — целиком в месяц заезда. */
+export function nightsShare(start: Date, end: Date, month: string): number {
+  const DAY = 86_400_000;
+  const [y, m] = month.split("-").map(Number);
+  const mFrom = Date.UTC(y, m - 1, 1);
+  const mTo = Date.UTC(y, m, 1);
+  const total = Math.round((end.getTime() - start.getTime()) / DAY);
+  if (total <= 0) return start.getTime() >= mFrom && start.getTime() < mTo ? 1 : 0;
+  const inMonth = Math.round((Math.min(end.getTime(), mTo) - Math.max(start.getTime(), mFrom)) / DAY);
+  return inMonth > 0 ? inMonth / total : 0;
+}
+
 // ----------------------------------------------------------------------------- данные
 
 type Fact = { assetId: string | null; categoryId: string; month: string; type: "INCOME" | "EXPENSE"; kop: number };
@@ -354,8 +366,9 @@ export async function buildBonus(p: Period): Promise<ReportTable> {
   const [cats, deals, extra, paidRows, excludedReview] = await Promise.all([
     prisma.category.findMany({ select: { id: true, name: true } }),
     prisma.deal.findMany({
-      where: { status: "ACTIVE", rcMissingSince: null, endDate: { gte: p.from, lte: p.to } },
-      select: { endDate: true, grossKop: true, commissionKop: true, asset: { select: { kind: true } }, channel: { select: { name: true } } },
+      // бронь, у которой хоть одна ночь в периоде (комиссия — по прожитым ночам месяца, решение 08.12.2026)
+      where: { status: "ACTIVE", rcMissingSince: null, startDate: { lte: p.to }, endDate: { gt: p.from } },
+      select: { startDate: true, endDate: true, grossKop: true, commissionKop: true, asset: { select: { kind: true } }, channel: { select: { name: true } } },
     }),
     // доп. доходы: месяц — по выезду брони, если операция к ней привязана, иначе по дате операции (без теста/импорта)
     prisma.$queryRaw<{ m: string; s: bigint }[]>(Prisma.sql`
@@ -385,7 +398,7 @@ export async function buildBonus(p: Period): Promise<ReportTable> {
   const pct = (kop: number, rate: number) => Math.round((kop * rate) / 100);
 
   const headers = [
-    "Месяц (по выезду)",
+    "Месяц (по прожитым ночам)",
     "Броней",
     "Нетто квартир",
     "из них прямые",
@@ -400,14 +413,17 @@ export async function buildBonus(p: Period): Promise<ReportTable> {
   const rows: Cell[][] = [];
   const t = new Array(10).fill(0) as number[];
   for (const mo of monthsBetween(p.from, p.to)) {
-    const dm = deals.filter((d) => d.endDate.toISOString().slice(0, 7) === mo);
-    const net = (d: (typeof dm)[number]) => d.grossKop - d.commissionKop;
+    // доля брони в месяце = ночи (сутки аренды) в этом месяце / все ночи брони; суммы брони берутся этой долей
+    const share = (d: (typeof deals)[number]) => nightsShare(d.startDate, d.endDate, mo);
+    const dm = deals.filter((d) => share(d) > 0);
+    const part = (d: (typeof dm)[number], kop: number) => kop * share(d);
+    const net = (d: (typeof dm)[number]) => part(d, d.grossKop - d.commissionKop);
     const isDirect = (d: (typeof dm)[number]) => !d.channel || d.channel.name === DIRECT_CHANNEL;
     const apt = dm.filter((d) => d.asset.kind === "APARTMENT");
-    const aptNet = apt.reduce((s, d) => s + net(d), 0);
-    const directNet = apt.filter(isDirect).reduce((s, d) => s + net(d), 0);
-    const carNet = dm.filter((d) => d.asset.kind === "CAR").reduce((s, d) => s + net(d), 0);
-    const gross = dm.reduce((s, d) => s + d.grossKop, 0);
+    const aptNet = Math.round(apt.reduce((s, d) => s + net(d), 0));
+    const directNet = Math.round(apt.filter(isDirect).reduce((s, d) => s + net(d), 0));
+    const carNet = Math.round(dm.filter((d) => d.asset.kind === "CAR").reduce((s, d) => s + net(d), 0));
+    const gross = Math.round(dm.reduce((s, d) => s + part(d, d.grossKop), 0));
     const extraKop = Number(extra.find((x) => x.m === mo)?.s ?? 0);
     const ed = pct(aptNet, BONUS_PCT.evaDimaApt) + pct(directNet, BONUS_PCT.evaDimaDirectExtra) + pct(carNet, BONUS_PCT.evaDimaCar) + pct(extraKop, BONUS_PCT.evaDimaExtra);
     const tat = pct(gross, BONUS_PCT.tatyana);
@@ -424,7 +440,7 @@ export async function buildBonus(p: Period): Promise<ReportTable> {
     title: `${REPORT_TITLES.bonus} · ${p.label}`,
     notes: [
       `Ставки — вкладка «Договорённости». Ева и Дима: квартиры ${BONUS_PCT.evaDimaApt}% от нетто (прямая бронь +${BONUS_PCT.evaDimaDirectExtra}%, всего ${BONUS_PCT.evaDimaApt + BONUS_PCT.evaDimaDirectExtra}%), машины ${BONUS_PCT.evaDimaCar}% от нетто, доп. доходы (трансфер) ${BONUS_PCT.evaDimaExtra}%. Татьяна: ${BONUS_PCT.tatyana}% от брутто.`,
-      "Бронь относится к месяцу выезда. Нетто = сумма брони − комиссия площадки. Отменённые брони не считаются. Выплачивается после закрытия месяца.",
+      "Комиссия — по фактически прожитому (решение 08.12.2026): бронь, которая переходит через границу месяца, делится по ночам (машины — по суткам аренды), в месяц идёт только доля его ночей. «Броней» — сколько броней прожито в месяце хотя бы одну ночь. Нетто = сумма брони − комиссия площадки. Отменённые и тестовые брони не считаются. Выплачивается после закрытия месяца.",
       "«Выплачено» — расходы по статьям «Комиссионные Ева и Дима» и «Комиссионные Татьяны» в этом месяце; импорт и записи «ТЕСТ …» не считаются.",
       "Брони заводятся в системе с 01.11.2026 — за более ранние месяцы начисление неполное.",
       ...reviewNote(excludedReview),
