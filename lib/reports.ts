@@ -466,6 +466,35 @@ export function cellText(c: Cell): string {
   return c.pct === null ? "—" : `${c.pct.toFixed(0)}%`;
 }
 
+const kopOf = (c: Cell) => (typeof c === "object" && c && "kop" in c ? c.kop : 0);
+
+/** Текст расчёта премий для Telegram (прошлый месяц по умолчанию — parsePeriod). */
+export async function formatBonusForBot(p?: Period): Promise<string> {
+  const period = p ?? parsePeriod({});
+  const table = await buildBonus(period);
+  const lines: string[] = [`Премии сотрудников · ${period.label}`, ""];
+  for (const row of table.rows) {
+    const month = cellText(row[0]);
+    const deals = cellText(row[1]);
+    const edAcc = kopOf(row[7]);
+    const edPaid = kopOf(row[8]);
+    const tatAcc = kopOf(row[9]);
+    const tatPaid = kopOf(row[10]);
+    if (month === "Итого" && table.rows.length > 2) {
+      lines.push("");
+    }
+    lines.push(
+      `${month === "Итого" ? "Итого" : month} · броней ${deals}`,
+      `Нетто квартир ${cellText(row[2])} (прямые ${cellText(row[3])}) · машины ${cellText(row[4])} · доп. ${cellText(row[5])} · брутто ${cellText(row[6])}`,
+      `Ева и Дима: начислено ${formatKop(edAcc)}, выплачено ${formatKop(edPaid)}, к выплате ${formatKop(edAcc - edPaid)}`,
+      `Татьяна: начислено ${formatKop(tatAcc)}, выплачено ${formatKop(tatPaid)}, к выплате ${formatKop(tatAcc - tatPaid)}`,
+      "",
+    );
+  }
+  lines.push("Месяц — по дате выезда. Тест и импорт в «выплачено» не входят.");
+  return lines.filter((l, i, a) => !(l === "" && a[i - 1] === "")).join("\n").trim();
+}
+
 /** CSV для Excel: разделитель «;», запятая в дробях, BOM, суммы числами без пробелов. */
 export function toCsv(t: ReportTable): string {
   const esc = (s: string) => (/[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);

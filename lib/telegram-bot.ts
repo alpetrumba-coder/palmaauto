@@ -5,6 +5,7 @@ import { buildOperationData, type OperationInput } from "@/lib/operation-build";
 import { prisma } from "@/lib/prisma";
 import { createDealFromRc, linkDealToRc } from "@/lib/rc-actions-core";
 import type { ReconcileResult } from "@/lib/rc-reconcile";
+import { formatBonusForBot, parsePeriod } from "@/lib/reports";
 import { recognizeOggOpus, speechConfigured, VOICE_MAX_SECONDS } from "@/lib/speech-to-text";
 import { answerCallbackQuery, downloadFile, editMessageText, getFile, sendMessage, type InlineButton, type TgUpdate, type TgVoice } from "@/lib/telegram";
 import { applyText, detectIntent, dropIntentWord, missingFields, QUESTION, renderCard, type CardDeal, type OpDraft, type OpType, type Refs } from "@/lib/telegram-draft";
@@ -38,7 +39,7 @@ const HELP =
   "«34», «Иванов», «с карты х» — фразу целиком повторять не нужно. Исправить: «не 1500, а 1800». " +
   "Задним числом: «вчера», «5 ноября», «05.11». Если сумма или дата необычные — бот переспросит. " +
   "В учёт попадает только после кнопки «Записать».\n" +
-  "• остаток — остатки касс · статьи — список статей · отмена — сбросить карточку\n\n" +
+  "• остаток — остатки касс · статьи — список статей · премии — расчёт комиссий Евы/Димы и Татьяны · отмена — сбросить карточку\n\n" +
   "Ремонт Акиртава (начните со слова «Акиртава»):\n" +
   REPAIR_HELP;
 
@@ -344,6 +345,14 @@ async function handleCategoriesList(chatId: number) {
   await sendMessage(chatId, `Статьи расходов:\n${cats.map((c) => `• ${c.name}${tag(c.binding)}`).join("\n")}\n\nМожно говорить коротко: стирка, уборка, бензин, ремонт, реклама, связь, коммуналка.`);
 }
 
+/** Расчёт премий Евы/Димы и Татьяны (как в отчёте). По умолчанию — прошлый месяц; «премии этот месяц» — текущий. */
+async function handleBonus(chatId: number, text: string) {
+  const lower = text.toLowerCase().replace(/ё/g, "е");
+  const preset = /этот\s+месяц|текущ/.test(lower) ? "cur" : /год|с\s+начала/.test(lower) ? "ytd" : undefined;
+  const text_ = await formatBonusForBot(parsePeriod(preset ? { preset } : {}));
+  await sendMessage(chatId, text_);
+}
+
 async function handleText(chatId: number, text: string, replyTo?: number) {
   const trimmed = text.trim();
   if (trimmed.startsWith("/start")) {
@@ -375,6 +384,10 @@ async function handleText(chatId: number, text: string, replyTo?: number) {
   }
   if (first === "статьи" || lower === "/categories") {
     await handleCategoriesList(chatId);
+    return;
+  }
+  if (first === "премии" || first === "премия" || lower === "/bonus" || /^расч[её]т\s+прем/.test(lower)) {
+    await handleBonus(chatId, trimmed);
     return;
   }
   if (first === "помощь" || lower === "/help") {
