@@ -364,11 +364,9 @@ const DIRECT_CHANNEL = "Прямые бронирования";
  * Татьяна: 5% от брутто квартир и машин. Отменённые брони не считаются.
  * «Выплачено» — реальные расходы по статьям комиссий за месяц: без импорта и без записей «ТЕСТ …».
  */
-/** С какого числа ночей бронь долгосрочная (как в графике оплат по месяцам). */
-const LONG_STAY_NIGHTS = 31;
 
 export async function buildBonus(p: Period): Promise<ReportTable> {
-  const [cats, deals, extra, paidRows, excludedReview, longPaid] = await Promise.all([
+  const [cats, deals, extra, paidRows, excludedReview] = await Promise.all([
     prisma.category.findMany({ select: { id: true, name: true } }),
     prisma.deal.findMany({
       // бронь, у которой хоть одна ночь в периоде (комиссия — по прожитым ночам месяца, решение 08.12.2026)
@@ -408,16 +406,6 @@ export async function buildBonus(p: Period): Promise<ReportTable> {
     prisma.operation.count({
       where: { voidedAt: null, needsReview: true, type: { in: ["INCOME", "EXPENSE"] }, date: { gte: p.from, lte: p.to } },
     }),
-    // долгосрочные брони (платёж в месяц или длиннее месяца): комиссия — с денег, фактически полученных в месяце (решение 08.12.2026);
-    // депозит / аванс за последний месяц — не в месяц получения; тест и импорт не считаются
-    prisma.$queryRaw<{ deal_id: string; m: string; s: bigint }[]>(Prisma.sql`
-      SELECT o.deal_id, to_char(o.date, 'YYYY-MM') m, SUM(o.amount_kop)::bigint s
-      FROM operations o JOIN deals d ON d.id = o.deal_id
-      WHERE o.voided_at IS NULL AND NOT o.needs_review AND NOT o.is_imported AND o.type = 'INCOME'
-        AND (o.comment IS NULL OR (o.comment NOT ILIKE 'ТЕСТ%' AND o.comment NOT ILIKE '%депозит%' AND o.comment NOT ILIKE '%аванс за последн%'))
-        AND (d.monthly_kop IS NOT NULL OR d.end_date - d.start_date > ${LONG_STAY_NIGHTS})
-        AND o.date >= CAST(${p.fromStr} AS date) AND o.date <= CAST(${p.toStr} AS date)
-      GROUP BY 1, 2`),
   ]);
   const id = (n: string) => cats.find((c) => c.name === n)?.id;
   const paidEd = id("Комиссионные Ева и Дима");
@@ -445,12 +433,16 @@ export async function buildBonus(p: Period): Promise<ReportTable> {
   let tNet = 0;
   let tGross = 0;
   for (const mo of monthsBetween(p.from, p.to)) {
-    // доля брони в месяце = ночи (сутки аренды) в этом месяце / все ночи брони; суммы брони берутся этой долей
-    // долгосрочная — доля = полученное в месяце / сумма брони (то есть база = полученные деньги)
-    // долгосрочная: задан «платёж в месяц» или длиннее месяца; месячная бронь (30 ночей, напр. Дом на Эшерской) — по ночам
-    const isLong = (d: (typeof deals)[number]) => d.monthlyKop !== null || Math.round((d.endDate.getTime() - d.startDate.getTime()) / 86_400_000) > LONG_STAY_NIGHTS;
+    // доля брони в месяце = ночи (сутки аренды) в этом месяце / все ночи брони; суммы брони берутся этой долей.
+    // Долгосрочная с «платежом в месяц» — тоже по прожитому: платёж в месяц × ночи в месяце / дней в месяце
+    // (прожит весь месяц — ровно платёж в месяц). Решение владельца 08.12.2026.
+    const [my, mm] = mo.split("-").map(Number);
+    const daysInMonth = new Date(Date.UTC(my, mm, 0)).getUTCDate();
+    const totalNights = (d: (typeof deals)[number]) => Math.round((d.endDate.getTime() - d.startDate.getTime()) / 86_400_000);
+    const nightsIn = (d: (typeof deals)[number]) => Math.round(nightsShare(d.startDate, d.endDate, mo) * Math.max(totalNights(d), 1));
+    const isLong = (d: (typeof deals)[number]) => d.monthlyKop !== null && d.monthlyKop > 0;
     const share = (d: (typeof deals)[number]) =>
-      isLong(d) ? (d.grossKop > 0 ? Number(longPaid.find((r) => r.deal_id === d.id && r.m === mo)?.s ?? 0) / d.grossKop : 0) : nightsShare(d.startDate, d.endDate, mo);
+      isLong(d) ? (d.grossKop > 0 ? ((d.monthlyKop ?? 0) * nightsIn(d)) / daysInMonth / d.grossKop : 0) : nightsShare(d.startDate, d.endDate, mo);
     const dm = deals.filter((d) => share(d) > 0);
     const part = (d: (typeof dm)[number], kop: number) => kop * share(d);
     const net = (d: (typeof dm)[number]) => part(d, d.grossKop - d.commissionKop);
@@ -496,7 +488,7 @@ export async function buildBonus(p: Period): Promise<ReportTable> {
         `${d.asset.name} (${kind})`,
         ch + (direct ? " · прямая" : ""),
         `${d.startDate.toISOString().slice(0, 10)}…${d.endDate.toISOString().slice(0, 10)}`,
-        isLong(d) ? "по оплатам" : `${Math.round(sh * nights)}/${nights || 1}`,
+        isLong(d) ? `${nightsIn(d)}/${daysInMonth} дн. × ${formatKop(d.monthlyKop ?? 0)} в мес.` : `${Math.round(sh * nights)}/${nights || 1}`,
         { kop: n },
         { kop: g },
         { kop: edDeal },
@@ -518,7 +510,7 @@ export async function buildBonus(p: Period): Promise<ReportTable> {
     title: `${REPORT_TITLES.bonus} · ${p.label}`,
     notes: [
       `Ставки — вкладка «Договорённости». Ева и Дима: квартиры ${BONUS_PCT.evaDimaApt}% от нетто (прямая бронь +${BONUS_PCT.evaDimaDirectExtra}%, всего ${BONUS_PCT.evaDimaApt + BONUS_PCT.evaDimaDirectExtra}%), машины ${BONUS_PCT.evaDimaCar}% от нетто, доп. доходы (трансфер) ${BONUS_PCT.evaDimaExtra}%. Татьяна: ${BONUS_PCT.tatyana}% от брутто.`,
-      "Комиссия — по фактически прожитому (решение 08.12.2026): бронь, которая переходит через границу месяца, делится по ночам (машины — по суткам аренды), в месяц идёт только доля его ночей. Долгосрочные (с платежом в месяц или длиннее месяца) — с денег, фактически полученных в месяце (депозит/аванс за последний месяц не считается). Тренировочные записи «ТЕСТ…» не учитываются. «Броней» — сколько броней прожито в месяце хотя бы одну ночь. Нетто = сумма брони − комиссия площадки. Отменённые и тестовые брони не считаются. Выплачивается после закрытия месяца.",
+      "Комиссия — по фактически прожитому (решение 08.12.2026): бронь, которая переходит через границу месяца, делится по ночам (машины — по суткам аренды), в месяц идёт только доля его ночей. Долгосрочные (с «платежом в месяц») — тоже по прожитому: платёж в месяц × прожитые дни месяца / дней в месяце (весь месяц — ровно платёж в месяц), независимо от того, когда пришли деньги. Тренировочные записи «ТЕСТ…» не учитываются. «Броней» — сколько броней прожито в месяце хотя бы одну ночь. Нетто = сумма брони − комиссия площадки. Отменённые и тестовые брони не считаются. Выплачивается после закрытия месяца.",
       "«Выплачено» — расходы по статьям «Комиссионные Ева и Дима» и «Комиссионные Татьяны» в этом месяце; импорт и записи «ТЕСТ …» не считаются.",
       "Брони заводятся в системе с 01.11.2026 — за более ранние месяцы начисление неполное.",
       ...reviewNote(excludedReview),
