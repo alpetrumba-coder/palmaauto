@@ -347,27 +347,41 @@ const DIRECT_CHANNEL = "Прямые бронирования";
 /**
  * Комиссии сотрудников по таблице «Договорённости» (BONUS_PCT). Считаются по броням, месяц — по дате выезда.
  * Ева и Дима: квартиры 15% от нетто (+5% за прямую бронь, всего 20%), машины 10% от нетто, доп. доходы (трансфер) 5%.
- * Татьяна: 5% от брутто квартир и машин. Отменённые брони не считаются. «Выплачено» — расходы по статьям комиссий за месяц.
+ * Татьяна: 5% от брутто квартир и машин. Отменённые брони не считаются.
+ * «Выплачено» — реальные расходы по статьям комиссий за месяц: без импорта и без записей «ТЕСТ …».
  */
 export async function buildBonus(p: Period): Promise<ReportTable> {
-  const [{ facts, excludedReview }, cats, deals, extra] = await Promise.all([
-    loadFacts(p),
+  const [cats, deals, extra, paidRows, excludedReview] = await Promise.all([
     prisma.category.findMany({ select: { id: true, name: true } }),
     prisma.deal.findMany({
       where: { status: "ACTIVE", rcMissingSince: null, endDate: { gte: p.from, lte: p.to } },
       select: { endDate: true, grossKop: true, commissionKop: true, asset: { select: { kind: true } }, channel: { select: { name: true } } },
     }),
-    // доп. доходы: месяц — по выезду брони, если операция к ней привязана, иначе по дате операции
+    // доп. доходы: месяц — по выезду брони, если операция к ней привязана, иначе по дате операции (без теста/импорта)
     prisma.$queryRaw<{ m: string; s: bigint }[]>(Prisma.sql`
       SELECT to_char(COALESCE(d.end_date, o.date), 'YYYY-MM') m, SUM(o.amount_kop)::bigint s
       FROM operations o JOIN categories c ON c.id = o.category_id LEFT JOIN deals d ON d.id = o.deal_id
-      WHERE o.voided_at IS NULL AND NOT o.needs_review AND o.type = 'INCOME' AND c.name = ${EXTRA_INCOME_CATEGORY}
+      WHERE o.voided_at IS NULL AND NOT o.needs_review AND NOT o.is_imported
+        AND (o.comment IS NULL OR o.comment NOT ILIKE 'ТЕСТ%')
+        AND o.type = 'INCOME' AND c.name = ${EXTRA_INCOME_CATEGORY}
         AND COALESCE(d.end_date, o.date) >= CAST(${p.fromStr} AS date) AND COALESCE(d.end_date, o.date) <= CAST(${p.toStr} AS date)
       GROUP BY 1`),
+    // выплаты комиссий: только живые записи, не импорт и не «ТЕСТ до перехода…»
+    prisma.$queryRaw<{ m: string; category_id: string; s: bigint }[]>(Prisma.sql`
+      SELECT to_char(o.date, 'YYYY-MM') m, o.category_id, SUM(o.amount_kop)::bigint s
+      FROM operations o JOIN categories c ON c.id = o.category_id
+      WHERE o.voided_at IS NULL AND NOT o.needs_review AND NOT o.is_imported
+        AND (o.comment IS NULL OR o.comment NOT ILIKE 'ТЕСТ%')
+        AND o.type = 'EXPENSE' AND c.name IN ('Комиссионные Ева и Дима', 'Комиссионные Татьяны')
+        AND o.date >= CAST(${p.fromStr} AS date) AND o.date <= CAST(${p.toStr} AS date)
+      GROUP BY 1, 2`),
+    prisma.operation.count({
+      where: { voidedAt: null, needsReview: true, type: { in: ["INCOME", "EXPENSE"] }, date: { gte: p.from, lte: p.to } },
+    }),
   ]);
   const id = (n: string) => cats.find((c) => c.name === n)?.id;
-  const paidTat = id("Комиссионные Татьяны");
   const paidEd = id("Комиссионные Ева и Дима");
+  const paidTat = id("Комиссионные Татьяны");
   const pct = (kop: number, rate: number) => Math.round((kop * rate) / 100);
 
   const headers = [
@@ -397,7 +411,7 @@ export async function buildBonus(p: Period): Promise<ReportTable> {
     const extraKop = Number(extra.find((x) => x.m === mo)?.s ?? 0);
     const ed = pct(aptNet, BONUS_PCT.evaDimaApt) + pct(directNet, BONUS_PCT.evaDimaDirectExtra) + pct(carNet, BONUS_PCT.evaDimaCar) + pct(extraKop, BONUS_PCT.evaDimaExtra);
     const tat = pct(gross, BONUS_PCT.tatyana);
-    const paid = (cid?: string) => facts.filter((f) => f.month === mo && f.type === "EXPENSE" && f.categoryId === cid).reduce((s, f) => s + f.kop, 0);
+    const paid = (cid?: string) => (cid ? Number(paidRows.find((r) => r.m === mo && r.category_id === cid)?.s ?? 0) : 0);
     const pe = paid(paidEd);
     const pt = paid(paidTat);
     if (!dm.length && !extraKop && !pe && !pt) continue;
@@ -411,7 +425,8 @@ export async function buildBonus(p: Period): Promise<ReportTable> {
     notes: [
       `Ставки — вкладка «Договорённости». Ева и Дима: квартиры ${BONUS_PCT.evaDimaApt}% от нетто (прямая бронь +${BONUS_PCT.evaDimaDirectExtra}%, всего ${BONUS_PCT.evaDimaApt + BONUS_PCT.evaDimaDirectExtra}%), машины ${BONUS_PCT.evaDimaCar}% от нетто, доп. доходы (трансфер) ${BONUS_PCT.evaDimaExtra}%. Татьяна: ${BONUS_PCT.tatyana}% от брутто.`,
       "Бронь относится к месяцу выезда. Нетто = сумма брони − комиссия площадки. Отменённые брони не считаются. Выплачивается после закрытия месяца.",
-      "«Выплачено» — расходы по статьям «Комиссионные Ева и Дима» и «Комиссионные Татьяны» в этом месяце. Брони заводятся в системе с 01.11.2026 — за более ранние месяцы начисление неполное.",
+      "«Выплачено» — расходы по статьям «Комиссионные Ева и Дима» и «Комиссионные Татьяны» в этом месяце; импорт и записи «ТЕСТ …» не считаются.",
+      "Брони заводятся в системе с 01.11.2026 — за более ранние месяцы начисление неполное.",
       ...reviewNote(excludedReview),
     ],
     headers,
