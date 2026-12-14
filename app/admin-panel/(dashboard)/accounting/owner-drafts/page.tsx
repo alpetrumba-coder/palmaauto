@@ -50,15 +50,13 @@ export default async function OwnerDraftsPage() {
                 <tr>
                   <th style={head}>За что</th>
                   <th style={head}>Ставка</th>
-                  <th style={head}>Примечание</th>
                 </tr>
               </thead>
               <tbody>
                 {d.rates.map((r) => (
                   <tr key={r.what}>
-                    <td style={{ ...cell, fontWeight: 600 }}>{r.what}</td>
+                    <td style={cell}>{r.what}</td>
                     <td style={{ ...cell, fontWeight: 600, whiteSpace: "nowrap" }}>{r.rate}</td>
-                    <td style={{ ...cell, color: "var(--color-text-secondary)" }}>{r.note ?? ""}</td>
                   </tr>
                 ))}
               </tbody>
