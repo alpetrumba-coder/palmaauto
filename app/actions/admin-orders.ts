@@ -19,8 +19,6 @@ import { inclusiveRentalDays, parseDateInput } from "@/lib/rental-dates";
 
 export type AdminOrderActionResult = { ok: true } | { ok: false; error: string };
 
-export type { AdminBookingPaymentStatus };
-
 function emptyToNull(s: string): string | null {
   const t = s.trim();
   return t.length > 0 ? t : null;

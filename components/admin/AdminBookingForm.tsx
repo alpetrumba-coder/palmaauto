@@ -5,10 +5,8 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 
-import {
-  createAdminBookingAction,
-  type AdminBookingPaymentStatus,
-} from "@/app/actions/admin-bookings";
+import { createAdminBookingAction } from "@/app/actions/admin-bookings";
+import type { AdminBookingPaymentStatus } from "@/lib/admin-booking-payment";
 import { formatPriceRub } from "@/lib/formatPrice";
 import { inclusiveRentalDays, parseDateInput } from "@/lib/rental-dates";
 

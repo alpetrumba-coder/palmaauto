@@ -21,8 +21,6 @@ import {
 
 export type AdminBookingActionResult = { ok: true } | { ok: false; error: string };
 
-export type { AdminBookingPaymentStatus };
-
 /**
  * Создание брони менеджером: данные туриста в самой карточке заказа, без отдельного пользователя.
  */

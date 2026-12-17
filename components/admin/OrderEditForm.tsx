@@ -8,9 +8,8 @@ import type { CSSProperties, FormEvent } from "react";
 import {
   cancelAdminOrderAction,
   updateAdminOrderAction,
-  type AdminBookingPaymentStatus,
 } from "@/app/actions/admin-orders";
-import { bookingStatusToPaymentStatus } from "@/lib/admin-booking-payment";
+import { bookingStatusToPaymentStatus, type AdminBookingPaymentStatus } from "@/lib/admin-booking-payment";
 import { formatPriceRub } from "@/lib/formatPrice";
 import { inclusiveRentalDays, parseDateInput } from "@/lib/rental-dates";
 import { formatRuFullName } from "@/lib/ru-full-name";

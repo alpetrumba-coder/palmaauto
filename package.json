@@ -7,7 +7,7 @@
     "dev": "next dev",
     "dev:lan": "next dev --hostname 0.0.0.0",
     "build": "node scripts/build.cjs",
-    "build:next": "next build",
+    "build:next": "next build --turbopack",
     "start": "next start",
     "lint": "eslint .",
     "db:generate": "prisma generate",

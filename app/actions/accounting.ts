@@ -11,7 +11,6 @@ import { prisma } from "@/lib/prisma";
 import { requireAdminPanelSession, requireOwner } from "@/lib/require-admin-panel";
 
 export type AccountingResult = { ok: true } | { ok: false; error: string };
-export type { OperationInput };
 
 function revalidate(dealId?: string | null) {
   revalidatePath("/admin-panel/accounting");

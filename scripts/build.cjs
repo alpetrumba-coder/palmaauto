@@ -22,4 +22,4 @@ if (process.env.DATABASE_URL) {
   );
 }
 
-execSync("npx next build", { stdio: "inherit" });
+execSync("npx next build --turbopack", { stdio: "inherit" });

@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { createOperationAction, updateOperationAction, type OperationInput } from "@/app/actions/accounting";
+import { createOperationAction, updateOperationAction } from "@/app/actions/accounting";
+import type { OperationInput } from "@/lib/operation-build";
 
 export type OpAccount = { id: string; name: string; responsible: string | null };
 /** binding — к чему статья обязательно привязывается (свод правил): deal — к заезду, object — к объекту, general — общий, null — как удобно. */

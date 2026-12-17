@@ -7,7 +7,6 @@ import { formatKop, parseMoneyToKop } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPanelSession, requireOwner } from "@/lib/require-admin-panel";
 
-export type { DealInput };
 export type DealResult = { ok: true; id: string } | { ok: false; error: string };
 
 // Аренда машины живёт в брони сайта: правка здесь затёрлась бы при следующей синхронизации.

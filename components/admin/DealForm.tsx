@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { createDealAction, updateDealAction, type DealInput } from "@/app/actions/deals";
+import { createDealAction, updateDealAction } from "@/app/actions/deals";
+import type { DealInput } from "@/lib/deal-build";
 
 export type DealAsset = { id: string; name: string; kind: "APARTMENT" | "CAR" };
 export type DealChannel = { id: string; name: string; lowPct: number; highPct: number };
